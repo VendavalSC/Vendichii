@@ -228,11 +228,16 @@ public:
                 icon = GetDefaultIcon(static_cast<u32>(width)).toImage();
             }
             if (!icon.isNull()) {
-                // The wash: the icon shrunk to a few pixels and stretched back, then darkened.
-                const QImage tiny = icon.scaled(6, 8, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
-                painter.drawImage(QRect(QPoint(0, 0), frame),
-                                  tiny.scaled(frame, Qt::IgnoreAspectRatio, Qt::SmoothTransformation));
-                painter.fillRect(QRect(QPoint(0, 0), frame), QColor(6, 8, 12, 150));
+                // A flat background in the icon's own average color, darkened.
+                const QColor average = icon.scaled(1, 1, Qt::IgnoreAspectRatio,
+                                                   Qt::SmoothTransformation)
+                                           .pixelColor(0, 0);
+                const QColor base(0x0b, 0x0f, 0x15);
+                const auto mix = [](int a, int b) { return (a * 30 + b * 70) / 100; };
+                painter.fillRect(QRect(QPoint(0, 0), frame),
+                                 QColor(mix(average.red(), base.red()),
+                                        mix(average.green(), base.green()),
+                                        mix(average.blue(), base.blue())));
                 const int side = width * 82 / 100;
                 const QRect square((frame.width() - side) / 2, (frame.height() - side) / 2, side,
                                    side);

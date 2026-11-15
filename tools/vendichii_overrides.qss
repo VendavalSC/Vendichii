@@ -347,3 +347,48 @@ QGroupBox QDateTimeEdit:disabled {
 QScrollArea, QScrollArea > QWidget > QWidget {
     background-color: #090c11;
 }
+
+/* Rounded throughout ------------------------------------------------------- */
+
+QListWidget#selectorList::item {
+    border: 0;
+    border-radius: 8px;
+    margin: 1px 0;
+    padding: 0 12px;
+}
+
+QListWidget#selectorList::item:selected {
+    background-color: rgba(93, 187, 71, 0.16);
+    border: 0;
+    color: #ffffff;
+}
+
+QTabBar::tab:selected {
+    border-bottom: 2px solid #5aa9e0;
+}
+
+QPushButton {
+    border-radius: 8px;
+}
+
+QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QTimeEdit, QDateTimeEdit {
+    border-radius: 8px;
+}
+
+QGroupBox {
+    border-radius: 12px;
+}
+
+QListWidget, QTreeWidget, QPlainTextEdit, QTextEdit {
+    border-radius: 10px;
+}
+
+QGroupBox QListWidget, QGroupBox QTreeWidget {
+    background-color: #090c11;
+    border: 1px solid #151d29;
+}
+
+QMenu::item {
+    border-radius: 6px;
+    margin: 1px 4px;
+}
