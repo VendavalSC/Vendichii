@@ -192,6 +192,9 @@ private:
     /// once per game without a cover file and per session.
     void QueueCoverLookups();
     void ShowCover(u64 program_id);
+    /// Asks once whether to fetch box art from SteamGridDB (its API key); without one the
+    /// library keeps square icons.
+    void AskForCovers();
     QSet<u64> cover_attempted;
 
     GameTree* tree_view = nullptr;

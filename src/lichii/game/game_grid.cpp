@@ -162,7 +162,9 @@ void GameGrid::UpdateIconSize() {
     int stretched_width = ((view_width) - (spacing * (columns - 1))) / columns;
 
     // Covers are 3:4 boxes (GameCard), with room above them to rise.
-    QSize grid_size(stretched_width, icon_size * 4 / 3 + GameCard::MaxLift + heightMargin);
+    QSize grid_size(stretched_width,
+                    GameCard::CoverHeight(static_cast<int>(icon_size)) + GameCard::MaxLift +
+                        heightMargin);
     if (gridSize() != grid_size) {
         setUpdatesEnabled(false);
 

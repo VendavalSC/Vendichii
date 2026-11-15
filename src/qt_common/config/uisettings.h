@@ -109,6 +109,9 @@ struct Values {
     Setting<u32> whats_new_version{linkage, 0, "whats_new_version", Category::Ui};
     /// Vendichii's own interface updates (its library layout), as whats_new_version is Lichii's.
     Setting<u32> vendichii_ui_version{linkage, 0, "vendichii_ui_version", Category::Ui};
+    /// The library asked once whether to fetch box art from SteamGridDB.
+    Setting<bool> vendichii_cover_prompt_shown{linkage, false, "vendichii_cover_prompt_shown",
+                                               Category::Ui};
     Setting<bool> show_whats_new{linkage, true, "show_whats_new", Category::Ui};
     Setting<bool> show_low_ram_warning{linkage, true, "show_low_ram_warning", Category::Ui};
     Setting<bool> pause_when_in_background{linkage,

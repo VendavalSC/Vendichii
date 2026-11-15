@@ -84,7 +84,8 @@ void GameCarousel::UpdateIconSize() {
     }
 
     const int min_item_width = icon_size + widthMargin;
-    const int min_item_height = icon_size * 4 / 3 + GameCard::MaxLift + heightMargin;
+    const int min_item_height =
+        GameCard::CoverHeight(static_cast<int>(icon_size)) + GameCard::MaxLift + heightMargin;
     const int grid_height = std::max(min_item_height, viewport()->height());
 
     QSize content_size(min_item_width, min_item_height);

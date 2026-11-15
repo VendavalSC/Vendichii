@@ -31,6 +31,12 @@ public:
     std::function<qreal(const QModelIndex&)> lift_of;
     /// Pixels a fully raised cover moves up.
     static constexpr int MaxLift = 7;
+    /// Box-shaped (3:4) covers while box art can be fetched (a SteamGridDB key is set), square
+    /// game icons otherwise.
+    static bool PortraitCovers();
+    static int CoverHeight(int width) {
+        return PortraitCovers() ? width * 4 / 3 : width;
+    }
 
 private:
     static constexpr int cardMargin = 8;

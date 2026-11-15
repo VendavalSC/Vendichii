@@ -13,6 +13,10 @@
 #include "qt_common/game_list/game_list_p.h"
 #include "qt_common/game_list/model.h"
 
+bool GameCard::PortraitCovers() {
+    return !UISettings::values.steamgriddb_api_key.GetValue().empty();
+}
+
 GameCard::GameCard(QObject* parent) : QStyledItemDelegate{parent} {
     setObjectName("GameCard");
 }
@@ -33,7 +37,9 @@ void GameCard::paint(QPainter* painter, const QStyleOptionViewItem& option,
     const bool selected = option.state & QStyle::State_Selected;
 
     const u32 icon_size = UISettings::values.game_cover_size.GetValue();
-    const QPixmap cover_pixmap = index.data(GameListItemPath::CoverRole).value<QPixmap>();
+    const QPixmap cover_pixmap = PortraitCovers()
+                                     ? index.data(GameListItemPath::CoverRole).value<QPixmap>()
+                                     : QPixmap{};
     const QPixmap icon_pixmap = cover_pixmap.isNull()
                                     ? index.data(Qt::DecorationRole).value<QPixmap>()
                                     : cover_pixmap;
@@ -42,7 +48,7 @@ void GameCard::paint(QPainter* painter, const QStyleOptionViewItem& option,
     // cropped at the sides.
     const qreal lift = lift_of ? lift_of(index) : 0.0;
     const int cover_width = static_cast<int>(icon_size);
-    const int cover_height = static_cast<int>(icon_size) * 4 / 3;
+    const int cover_height = CoverHeight(static_cast<int>(icon_size));
     const QRect iconRect{cardRect.left() + (cardRect.width() - cover_width) / 2,
                          cardRect.top() + cardMargin + MaxLift -
                              static_cast<int>(std::lround(lift * MaxLift)),

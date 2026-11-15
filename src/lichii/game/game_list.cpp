@@ -13,6 +13,7 @@
 #include <QApplication>
 #include <QDir>
 #include <QFileInfo>
+#include <QDialog>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QJsonArray>
@@ -26,6 +27,7 @@
 #include <QScrollerProperties>
 #include <QToolButton>
 #include <QFutureWatcher>
+#include <QTimer>
 #include <QVariantAnimation>
 #include <QtConcurrent/QtConcurrentRun>
 #include <qlayoutitem.h>
@@ -391,6 +393,10 @@ void GameList::OnFilterCloseClicked() {
 void GameList::OnPopulatingCompleted(const QStringList& watch_list) {
     emit ShowList(!item_model->IsEmpty());
     UpdateLibraryCount();
+    if (!item_model->IsEmpty() && !UISettings::values.vendichii_cover_prompt_shown.GetValue() &&
+        UISettings::values.steamgriddb_api_key.GetValue().empty()) {
+        QTimer::singleShot(600, this, &GameList::AskForCovers);
+    }
 
     // favorites row
     if (m_isTreeMode) {
@@ -571,6 +577,61 @@ void GameList::QueueCoverLookups() {
         }
     };
     visit(item_model->invisibleRootItem());
+}
+
+void GameList::AskForCovers() {
+    if (UISettings::values.vendichii_cover_prompt_shown.GetValue()) {
+        return;
+    }
+    UISettings::values.vendichii_cover_prompt_shown = true;
+
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("Box art for your library"));
+    dialog.setMinimumWidth(460);
+    auto* const layout = new QVBoxLayout(&dialog);
+    layout->setContentsMargins(22, 20, 22, 18);
+    layout->setSpacing(12);
+
+    auto* const title = new QLabel(tr("Show real box art?"));
+    title->setObjectName(QStringLiteral("LibraryTitle"));
+    auto* const text = new QLabel(
+        tr("Vendichii can download each game's cover from SteamGridDB, as tall box art. It needs "
+           "a free SteamGridDB API key: sign in on steamgriddb.com, then copy the key from "
+           "<a href=\"https://www.steamgriddb.com/profile/preferences/api\">your API "
+           "preferences</a>.<br><br>Without a key the library shows each game's square icon. "
+           "You can add or change the key later in Configure > General > UI."));
+    text->setWordWrap(true);
+    text->setOpenExternalLinks(true);
+    text->setTextFormat(Qt::RichText);
+    auto* const key = new QLineEdit;
+    key->setEchoMode(QLineEdit::Password);
+    key->setPlaceholderText(tr("Paste your SteamGridDB API key"));
+    key->setClearButtonEnabled(true);
+
+    auto* const buttons = new QHBoxLayout;
+    auto* const square = new QPushButton(tr("Keep square icons"));
+    auto* const save = new QPushButton(tr("Use box art"));
+    save->setDefault(true);
+    save->setEnabled(false);
+    connect(key, &QLineEdit::textChanged, save,
+            [save](const QString& value) { save->setEnabled(!value.trimmed().isEmpty()); });
+    connect(square, &QPushButton::clicked, &dialog, &QDialog::reject);
+    connect(save, &QPushButton::clicked, &dialog, &QDialog::accept);
+    buttons->addStretch();
+    buttons->addWidget(square);
+    buttons->addWidget(save);
+
+    layout->addWidget(title);
+    layout->addWidget(text);
+    layout->addWidget(key);
+    layout->addLayout(buttons);
+
+    if (dialog.exec() == QDialog::Accepted && !key->text().trimmed().isEmpty()) {
+        UISettings::values.steamgriddb_api_key = key->text().trimmed().toStdString();
+        UpdateIconSizes();
+        QueueCoverLookups();
+    }
+    emit SaveConfig();
 }
 
 void GameList::ShowCover(u64 program_id) {
