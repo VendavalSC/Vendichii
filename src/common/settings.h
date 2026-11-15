@@ -733,8 +733,10 @@ SwitchableSetting<u32, true> frame_gen_multiplier{linkage,
     // Either way the work is kept as it goes, so a later launch continues where one stopped.
     // Never: the file is neither prepared nor used, and native pipeline keys are not made
     // canonical, so pipelines are compiled as without one (read once per game launch).
+    // Vendichii: before the start by default; preparing while playing took CPU from the game for
+    // hours (Ocarina: ~120,000 pipelines at ~10 a second).
     SwitchableSetting<PrecompiledPrepare> precompiled_prepare{linkage,
-                                                              PrecompiledPrepare::WhilePlaying,
+                                                              PrecompiledPrepare::BeforeStart,
                                                               "precompiled_prepare",
                                                               Category::RendererAdvanced,
                                                               Specialization::Default,
