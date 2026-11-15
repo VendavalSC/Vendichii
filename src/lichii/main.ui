@@ -297,7 +297,7 @@
   </action>
   <action name="action_Whats_New">
    <property name="text">
-    <string>&amp;What's New in Lichii</string>
+    <string>&amp;What's New in Vendichii</string>
    </property>
   </action>
   <action name="action_About">
