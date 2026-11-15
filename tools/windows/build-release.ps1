@@ -90,7 +90,7 @@ if ($Reconfigure -or !(Test-Path "$build\CMakeCache.txt")) {
 }
 
 if ($Jobs -gt 0) {
-    cmake --build $build --parallel $Jobs
+    cmake --build $build --parallel $Jobs -- -k 0
 } else {
     cmake --build $build
 }
