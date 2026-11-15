@@ -62,8 +62,7 @@ void GameCard::paint(QPainter* painter, const QStyleOptionViewItem& option,
     if (UISettings::values.show_game_name.GetValue()) {
         const int text_left = iconRect.left();
         const int text_width = std::max(iconRect.width(), 60);
-        const QString title = index.data(Qt::DisplayRole).toString().split(QLatin1Char('
-')).first();
+        const QString title = index.data(Qt::DisplayRole).toString().split(QLatin1Char('\n')).first();
 
         QFont title_font = option.font;
         title_font.setPixelSize(13);
@@ -86,7 +85,7 @@ void GameCard::paint(QPainter* painter, const QStyleOptionViewItem& option,
             detail = tr("Not played");
         }
         if (!file_type.isEmpty()) {
-            detail += QStringLiteral(" · ") + file_type;
+            detail += QStringLiteral(" ") + QChar(0x00B7) + QStringLiteral(" ") + file_type;
         }
         QFont detail_font = option.font;
         detail_font.setPixelSize(11);

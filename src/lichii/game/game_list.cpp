@@ -151,7 +151,7 @@ void GameList::SetupLibraryChrome() {
     auto* const rail = new QVBoxLayout(library_rail);
     rail->setContentsMargins(10, 12, 10, 12);
     rail->setSpacing(10);
-    const auto rail_button = [this](const char* icon, const QString& tip) {
+    const auto rail_button = [](const char* icon, const QString& tip) {
         auto* const button = new QToolButton;
         button->setObjectName(QStringLiteral("LibraryRailButton"));
         QIcon glyph;
