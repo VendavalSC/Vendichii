@@ -37,15 +37,15 @@ void GameCard::paint(QPainter* painter, const QStyleOptionViewItem& option,
     const bool selected = option.state & QStyle::State_Selected;
 
     const u32 icon_size = UISettings::values.game_cover_size.GetValue();
-    const QPixmap cover_pixmap = PortraitCovers()
-                                     ? index.data(GameListItemPath::CoverRole).value<QPixmap>()
-                                     : QPixmap{};
+    const bool portrait = PortraitCovers();
+    const QPixmap cover_pixmap =
+        index.data(portrait ? GameListItemPath::CoverRole : GameListItemPath::SquareCoverRole)
+            .value<QPixmap>();
     const QPixmap icon_pixmap = cover_pixmap.isNull()
                                     ? index.data(Qt::DecorationRole).value<QPixmap>()
                                     : cover_pixmap;
 
-    // A box-shaped (3:4) cover, raised by the hover and selection animation; the art fills it,
-    // cropped at the sides.
+    // The cover (3:4 box art, or square), raised by the hover and selection animation.
     const qreal lift = lift_of ? lift_of(index) : 0.0;
     const int cover_width = static_cast<int>(icon_size);
     const int cover_height = CoverHeight(static_cast<int>(icon_size));
@@ -71,12 +71,23 @@ void GameCard::paint(QPainter* painter, const QStyleOptionViewItem& option,
     } else {
         painter->save();
         painter->setClipPath(clip_path);
-        const QSize filled = icon_pixmap.size().scaled(iconRect.size(), Qt::KeepAspectRatioByExpanding);
-        const qreal scale = static_cast<qreal>(filled.width()) / icon_pixmap.width();
-        const QRectF source((filled.width() - iconRect.width()) / 2.0 / scale,
-                            (filled.height() - iconRect.height()) / 2.0 / scale,
-                            iconRect.width() / scale, iconRect.height() / scale);
-        painter->drawPixmap(QRectF(iconRect), icon_pixmap, source);
+        if (portrait) {
+            // Box art fills its frame, cropped at the edges.
+            const QSize filled =
+                icon_pixmap.size().scaled(iconRect.size(), Qt::KeepAspectRatioByExpanding);
+            const qreal scale = static_cast<qreal>(filled.width()) / icon_pixmap.width();
+            const QRectF source((filled.width() - iconRect.width()) / 2.0 / scale,
+                                (filled.height() - iconRect.height()) / 2.0 / scale,
+                                iconRect.width() / scale, iconRect.height() / scale);
+            painter->drawPixmap(QRectF(iconRect), icon_pixmap, source);
+        } else {
+            // A square cover is fitted whole, centered.
+            const QSize fitted = icon_pixmap.size().scaled(iconRect.size(), Qt::KeepAspectRatio);
+            const QRect target(iconRect.left() + (iconRect.width() - fitted.width()) / 2,
+                               iconRect.top() + (iconRect.height() - fitted.height()) / 2,
+                               fitted.width(), fitted.height());
+            painter->drawPixmap(target, icon_pixmap);
+        }
         painter->restore();
     }
 

@@ -143,6 +143,8 @@ public:
     static constexpr int CoverRole = SortRole + 6;
     /// True when the cover is a real box art (the cover file), not one made from the icon.
     static constexpr int HasCoverRole = SortRole + 7;
+    /// The library's square cover without box art: the game's picture whole, at twice the size.
+    static constexpr int SquareCoverRole = SortRole + 8;
 
     GameListItemPath() = default;
     GameListItemPath(const QString& game_path, const std::vector<u8>& picture_data,
@@ -204,6 +206,24 @@ public:
         }
         const QSize frame(width, width * 4 / 3);
         const u64 program_id = item->data(ProgramIdRole).toULongLong();
+
+        // Square: the picture whole, fitted, nothing cropped.
+        {
+            QImage picture;
+            if (!picture.loadFromData(picture_data.data(), static_cast<int>(picture_data.size()))) {
+                picture = GetDefaultIcon(static_cast<u32>(width)).toImage();
+            }
+            QImage square(width, width, QImage::Format_ARGB32_Premultiplied);
+            square.fill(Qt::transparent);
+            if (!picture.isNull()) {
+                const QImage fitted =
+                    picture.scaled(width, width, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+                QPainter square_painter(&square);
+                square_painter.drawImage((width - fitted.width()) / 2,
+                                         (width - fitted.height()) / 2, fitted);
+            }
+            item->setData(QPixmap::fromImage(square), SquareCoverRole);
+        }
         const std::vector<u8> cover_data = QtCommon::Game::ReadCoverArtwork(program_id);
 
         QImage source;
