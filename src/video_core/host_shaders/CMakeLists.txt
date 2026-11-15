@@ -318,8 +318,10 @@ endforeach()
 # AMD FidelityFX FSR 3 frame generation (externals/FidelityFX-SDK, unmodified): the SDK's Vulkan
 # frame interpolation and optical flow pass files, with standard depth and render-size motion vectors.
 set(FFX_FG_PASS_DIR ${CMAKE_SOURCE_DIR}/externals/FidelityFX-SDK/shaders)
-file(GLOB FFX_FG_GPU_FILES ${FSR3_GPU_DIR}/*.h ${FSR3_GPU_DIR}/spd/*.h
-     ${FSR3_GPU_DIR}/frameinterpolation/*.h ${FSR3_GPU_DIR}/opticalflow/*.h)
+# The SDK v1.1.4 headers these passes include (the FSR 3.1 upscaler takes the newer ones in Kits/).
+set(FFX_FG_GPU_DIR ${CMAKE_SOURCE_DIR}/externals/FidelityFX-SDK/include/FidelityFX/gpu)
+file(GLOB FFX_FG_GPU_FILES ${FFX_FG_GPU_DIR}/*.h ${FFX_FG_GPU_DIR}/spd/*.h
+     ${FFX_FG_GPU_DIR}/frameinterpolation/*.h ${FFX_FG_GPU_DIR}/opticalflow/*.h)
 set(FFX_FG_FLAGS
     -DFFX_GPU=1
     -DFFX_GLSL=1
@@ -368,7 +370,7 @@ foreach(VARIANT IN ITEMS ${FFX_FG_VARIANTS})
         OUTPUT
             ${FFX_FG_HEADER_FILE}
         COMMAND
-            ${GLSLANGVALIDATOR} -V ${QUIET_FLAG} -S comp -I"${FSR3_GPU_DIR}" ${FFX_FG_FLAGS}
+            ${GLSLANGVALIDATOR} -V ${QUIET_FLAG} -S comp -I"${FFX_FG_GPU_DIR}" ${FFX_FG_FLAGS}
             ${FFX_FG_DEFINE} --variable-name ${FFX_FG_VARIABLE_NAME} -o ${FFX_FG_HEADER_FILE}
             ${FFX_FG_SOURCE} --target-env ${SPIR_V_VERSION}
         MAIN_DEPENDENCY
