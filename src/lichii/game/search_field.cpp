@@ -3,6 +3,7 @@
 
 #include "game/game_list.h"
 #include "game/search_field.h"
+#include "qt_common/config/uisettings.h"
 
 #include <QKeyEvent>
 #include <QToolButton>
@@ -87,19 +88,27 @@ GameListSearchField::GameListSearchField(GameList* parent) : QWidget{parent} {
     layout_filter->setContentsMargins(8, 8, 8, 8);
     label_filter = new QLabel;
     edit_filter = new QLineEdit;
+    // Named for the themes: Vendichii Dark draws the filter as a search pill.
+    setObjectName(QStringLiteral("GameSearch"));
+    edit_filter->setObjectName(QStringLiteral("GameSearchEdit"));
+    label_filter->setObjectName(QStringLiteral("GameSearchLabel"));
     edit_filter->clear();
     edit_filter->installEventFilter(key_release_eater);
     edit_filter->setClearButtonEnabled(true);
     connect(edit_filter, &QLineEdit::textChanged, parent, &GameList::OnTextChanged);
     label_filter_result = new QLabel;
+    label_filter_result->setObjectName(QStringLiteral("GameSearchResult"));
     button_filter_close = new QToolButton(this);
+    button_filter_close->setObjectName(QStringLiteral("GameSearchClose"));
     button_filter_close->setText(QStringLiteral("X"));
     button_filter_close->setCursor(Qt::ArrowCursor);
-    button_filter_close->setStyleSheet(
-        QStringLiteral("QToolButton{ border: none; padding: 0px; color: "
-                       "#000000; font-weight: bold; background: #F0F0F0; }"
-                       "QToolButton:hover{ border: none; padding: 0px; color: "
-                       "#EEEEEE; font-weight: bold; background: #E81123}"));
+    if (UISettings::values.theme != "lichii") {
+        button_filter_close->setStyleSheet(
+            QStringLiteral("QToolButton{ border: none; padding: 0px; color: "
+                           "#000000; font-weight: bold; background: #F0F0F0; }"
+                           "QToolButton:hover{ border: none; padding: 0px; color: "
+                           "#EEEEEE; font-weight: bold; background: #E81123}"));
+    }
     connect(button_filter_close, &QToolButton::clicked, parent, &GameList::OnFilterCloseClicked);
     layout_filter->setSpacing(10);
     layout_filter->addWidget(label_filter);
@@ -120,5 +129,5 @@ void GameListSearchField::changeEvent(QEvent* event) {
 
 void GameListSearchField::RetranslateUI() {
     label_filter->setText(tr("Filter:"));
-    edit_filter->setPlaceholderText(tr("Enter pattern to filter"));
+    edit_filter->setPlaceholderText(tr("Search your games..."));
 }

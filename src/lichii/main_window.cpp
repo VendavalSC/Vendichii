@@ -246,6 +246,15 @@ static FileSys::VirtualFile VfsDirectoryCreateFileWrapper(const FileSys::Virtual
 static inline void ApplyWindowsTitleBarDarkMode(HWND hwnd, bool enabled) {
     if (!hwnd)
         return;
+    // Vendichii Dark: the title bar takes the window's colors (Windows 11; older versions ignore
+    // these attributes). 34 border, 35 caption, 36 text; 0xFFFFFFFF restores the system's.
+    const bool vendichii = enabled && UISettings::values.theme == "lichii";
+    const COLORREF caption = vendichii ? RGB(0x06, 0x08, 0x0c) : 0xFFFFFFFF;
+    const COLORREF text = vendichii ? RGB(0xc9, 0xd2, 0xde) : 0xFFFFFFFF;
+    const COLORREF border = vendichii ? RGB(0x15, 0x1d, 0x29) : 0xFFFFFFFF;
+    DwmSetWindowAttribute(hwnd, 35, &caption, sizeof(caption));
+    DwmSetWindowAttribute(hwnd, 36, &text, sizeof(text));
+    DwmSetWindowAttribute(hwnd, 34, &border, sizeof(border));
     BOOL val = enabled ? TRUE : FALSE;
     // 20 = Win11/21H2+
     if (SUCCEEDED(DwmSetWindowAttribute(hwnd, 20, &val, sizeof(val))))
