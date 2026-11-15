@@ -28,6 +28,7 @@
 #include "frontend_common/play_time_manager.h"
 #include "qt_common/config/uisettings.h"
 #include "qt_common/qt_common.h"
+#include "qt_common/util/game.h"
 
 enum class GameListItemType {
     Game = QStandardItem::UserType + 1,
@@ -138,6 +139,10 @@ public:
     static constexpr int FileTypeRole = SortRole + 4;
     /// True when the picture comes from the game or its custom artwork, not the default art.
     static constexpr int HasIconRole = SortRole + 5;
+    /// Vendichii's box-shaped (3:4) library cover, at twice the cover size for sharp scaling.
+    static constexpr int CoverRole = SortRole + 6;
+    /// True when the cover is a real box art (the cover file), not one made from the icon.
+    static constexpr int HasCoverRole = SortRole + 7;
 
     GameListItemPath() = default;
     GameListItemPath(const QString& game_path, const std::vector<u8>& picture_data,
@@ -187,6 +192,60 @@ public:
 
         item->setData(RoundedIcon(picture), Qt::DecorationRole);
         item->setData(has_icon, HasIconRole);
+        SetCover(item, picture_data);
+    }
+
+    /// The library cover: the program's cover file filling a 3:4 frame (cropped at the edges),
+    /// else its picture whole and sharp over a blurred, darkened wash of its own colors.
+    static void SetCover(QStandardItem* item, const std::vector<u8>& picture_data) {
+        const int width = static_cast<int>(UISettings::values.game_cover_size.GetValue()) * 2;
+        if (width <= 0) {
+            return;
+        }
+        const QSize frame(width, width * 4 / 3);
+        const u64 program_id = item->data(ProgramIdRole).toULongLong();
+        const std::vector<u8> cover_data = QtCommon::Game::ReadCoverArtwork(program_id);
+
+        QImage source;
+        const bool has_cover = !cover_data.empty() &&
+                               source.loadFromData(cover_data.data(),
+                                                   static_cast<int>(cover_data.size()));
+        QImage cover(frame, QImage::Format_ARGB32_Premultiplied);
+        cover.fill(QColor(0x0e, 0x13, 0x1b));
+        QPainter painter(&cover);
+        painter.setRenderHint(QPainter::SmoothPixmapTransform);
+        painter.setRenderHint(QPainter::Antialiasing);
+        if (has_cover) {
+            const QImage filled = source.scaled(frame, Qt::KeepAspectRatioByExpanding,
+                                                Qt::SmoothTransformation);
+            painter.drawImage(QPoint(0, 0), filled,
+                              QRect((filled.width() - frame.width()) / 2,
+                                    (filled.height() - frame.height()) / 2, frame.width(),
+                                    frame.height()));
+        } else {
+            QImage icon;
+            if (!icon.loadFromData(picture_data.data(), static_cast<int>(picture_data.size()))) {
+                icon = GetDefaultIcon(static_cast<u32>(width)).toImage();
+            }
+            if (!icon.isNull()) {
+                // The wash: the icon shrunk to a few pixels and stretched back, then darkened.
+                const QImage tiny = icon.scaled(6, 8, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+                painter.drawImage(QRect(QPoint(0, 0), frame),
+                                  tiny.scaled(frame, Qt::IgnoreAspectRatio, Qt::SmoothTransformation));
+                painter.fillRect(QRect(QPoint(0, 0), frame), QColor(6, 8, 12, 150));
+                const int side = width * 82 / 100;
+                const QRect square((frame.width() - side) / 2, (frame.height() - side) / 2, side,
+                                   side);
+                QPainterPath path;
+                path.addRoundedRect(QRectF(square), side * 0.08, side * 0.08);
+                painter.setClipPath(path);
+                painter.drawImage(square, icon.scaled(square.size(), Qt::KeepAspectRatioByExpanding,
+                                                      Qt::SmoothTransformation));
+            }
+        }
+        painter.end();
+        item->setData(QPixmap::fromImage(cover), CoverRole);
+        item->setData(has_cover, HasCoverRole);
     }
 
     int type() const override {

@@ -10,6 +10,7 @@
 #include <QTextOption>
 #include "game_card.h"
 #include "qt_common/config/uisettings.h"
+#include "qt_common/game_list/game_list_p.h"
 #include "qt_common/game_list/model.h"
 
 GameCard::GameCard(QObject* parent) : QStyledItemDelegate{parent} {
@@ -32,7 +33,10 @@ void GameCard::paint(QPainter* painter, const QStyleOptionViewItem& option,
     const bool selected = option.state & QStyle::State_Selected;
 
     const u32 icon_size = UISettings::values.game_cover_size.GetValue();
-    const QPixmap icon_pixmap = index.data(Qt::DecorationRole).value<QPixmap>();
+    const QPixmap cover_pixmap = index.data(GameListItemPath::CoverRole).value<QPixmap>();
+    const QPixmap icon_pixmap = cover_pixmap.isNull()
+                                    ? index.data(Qt::DecorationRole).value<QPixmap>()
+                                    : cover_pixmap;
 
     // A box-shaped (3:4) cover, raised by the hover and selection animation; the art fills it,
     // cropped at the sides.

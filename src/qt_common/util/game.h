@@ -94,6 +94,12 @@ std::vector<u8> ReadCustomArtwork(u64 program_id);
 /// Stores an image as the program's custom artwork (PNG, at most 1024 pixels per side).
 [[nodiscard]] bool SaveCustomArtwork(u64 program_id, const QImage& image);
 
+/// Vendichii's library covers: a box-shaped (portrait) picture per program, apart from the
+/// square artwork the list view shows.
+std::filesystem::path CoverArtworkPath(u64 program_id);
+std::vector<u8> ReadCoverArtwork(u64 program_id);
+[[nodiscard]] bool SaveCoverArtwork(u64 program_id, const QImage& image);
+
 /// Deletes the program's custom artwork. Returns true when none is left.
 bool RemoveCustomArtwork(u64 program_id);
 

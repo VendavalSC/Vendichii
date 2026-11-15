@@ -524,6 +524,72 @@ void GameList::QueueArtworkLookups() {
         }
     };
     visit(item_model->invisibleRootItem());
+    QueueCoverLookups();
+}
+
+void GameList::QueueCoverLookups() {
+    const std::string key = UISettings::values.steamgriddb_api_key.GetValue();
+    if (key.empty()) {
+        return;
+    }
+    const std::function<void(const QStandardItem*)> visit = [&](const QStandardItem* parent) {
+        for (int row = 0; row < parent->rowCount(); ++row) {
+            const QStandardItem* item = parent->child(row);
+            if (item->data(GameListItem::TypeRole).value<GameListItemType>() !=
+                GameListItemType::Game) {
+                visit(item);
+                continue;
+            }
+            const u64 program_id = item->data(GameListItemPath::ProgramIdRole).toULongLong();
+            const QString title = item->data(GameListItemPath::TitleRole).toString().trimmed();
+            std::error_code ec;
+            if (program_id == 0 || title.isEmpty() || cover_attempted.contains(program_id) ||
+                std::filesystem::exists(QtCommon::Game::CoverArtworkPath(program_id), ec)) {
+                continue;
+            }
+            cover_attempted.insert(program_id);
+            auto* const watcher = new QFutureWatcher<ArtworkLookupResult>(this);
+            connect(watcher, &QFutureWatcher<ArtworkLookupResult>::finished, this,
+                    [this, watcher, program_id] {
+                        watcher->deleteLater();
+                        const ArtworkLookupResult result = watcher->result();
+                        if (result.status != ArtworkLookupStatus::Found) {
+                            LOG_INFO(Frontend, "No SteamGridDB cover for {:016X}", program_id);
+                            return;
+                        }
+                        if (QtCommon::Game::SaveCoverArtwork(program_id, result.image)) {
+                            LOG_INFO(Frontend, "SteamGridDB cover saved for {:016X}", program_id);
+                            ShowCover(program_id);
+                        }
+                    });
+            const bool prefer_newest = (program_id >> 56) == 0x04;
+            watcher->setFuture(QtConcurrent::run(
+                &artwork_pool, [title = title.toStdString(), key, cancel = artwork_cancel,
+                                prefer_newest] {
+                    return LookUpSteamGridDbArtwork(title, key, *cancel, prefer_newest, true);
+                }));
+        }
+    };
+    visit(item_model->invisibleRootItem());
+}
+
+void GameList::ShowCover(u64 program_id) {
+    const std::function<void(QStandardItem*)> visit = [&](QStandardItem* parent) {
+        for (int row = 0; row < parent->rowCount(); ++row) {
+            QStandardItem* item = parent->child(row);
+            if (item->data(GameListItem::TypeRole).value<GameListItemType>() ==
+                GameListItemType::Game) {
+                if (item->data(GameListItemPath::ProgramIdRole).toULongLong() == program_id) {
+                    // The cover replaces the one made from the icon; the icon stays as it is.
+                    const std::vector<u8> artwork = QtCommon::Game::ReadCustomArtwork(program_id);
+                    GameListItemPath::SetCover(item, artwork);
+                }
+            } else {
+                visit(item);
+            }
+        }
+    };
+    visit(item_model->invisibleRootItem());
 }
 
 void GameList::QueueArtworkLookup(u64 program_id, const QString& title, bool forced) {

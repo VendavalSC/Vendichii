@@ -546,7 +546,8 @@ IconSearchResult RunIconSearch(const std::string& raw_query, u64 tid, const std:
 } // namespace
 
 ArtworkLookupResult LookUpSteamGridDbArtwork(const std::string& title, const std::string& api_key,
-                                             const std::atomic_bool& cancel, bool prefer_newest) {
+                                             const std::atomic_bool& cancel, bool prefer_newest,
+                                             bool cover) {
     ArtworkLookupResult out;
     // A trailing "(2026)" is not part of the name SteamGridDB knows; it says which release.
     std::string search_title = title;
@@ -662,10 +663,14 @@ ArtworkLookupResult LookUpSteamGridDbArtwork(const std::string& title, const std
             out.status = ArtworkLookupStatus::NotFound;
             return out;
         }
-        // Square grids first, then icons.
-        for (const auto& list_path :
-             {fmt::format("/grids/game/{}?dimensions=512x512,1024x1024", game_id),
-              fmt::format("/icons/game/{}", game_id)}) {
+        // Square grids first, then icons; a cover takes the portrait (box art) grids only.
+        const std::vector<std::string> list_paths =
+            cover ? std::vector<std::string>{fmt::format(
+                        "/grids/game/{}?dimensions=600x900,660x930,342x482", game_id)}
+                  : std::vector<std::string>{
+                        fmt::format("/grids/game/{}?dimensions=512x512,1024x1024", game_id),
+                        fmt::format("/icons/game/{}", game_id)};
+        for (const auto& list_path : list_paths) {
             const auto list = sgdb_get(list_path);
             if (list.status != HttpStatus::Ok) {
                 return failed(list);

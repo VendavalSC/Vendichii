@@ -741,6 +741,41 @@ std::vector<u8> ReadCustomArtwork(u64 program_id) {
     return std::vector<u8>(bytes.begin(), bytes.end());
 }
 
+std::filesystem::path CoverArtworkPath(u64 program_id) {
+    return Common::FS::GetEdenPath(Common::FS::EdenPath::EdenDir) / "artwork" /
+           fmt::format("{:016X}_cover.png", program_id);
+}
+
+std::vector<u8> ReadCoverArtwork(u64 program_id) {
+    if (program_id == 0) {
+        return {};
+    }
+    constexpr qint64 MaxCoverBytes = 16 * 1024 * 1024;
+    QFile file(QString::fromStdString(Common::FS::PathToUTF8String(CoverArtworkPath(program_id))));
+    if (!file.open(QIODevice::ReadOnly) || file.size() > MaxCoverBytes) {
+        return {};
+    }
+    const QByteArray bytes = file.readAll();
+    return std::vector<u8>(bytes.begin(), bytes.end());
+}
+
+bool SaveCoverArtwork(u64 program_id, const QImage& image) {
+    if (program_id == 0 || image.isNull()) {
+        return false;
+    }
+    constexpr int MaxSide = 1200;
+    const QImage scaled =
+        std::max(image.width(), image.height()) > MaxSide
+            ? image.scaled(MaxSide, MaxSide, Qt::KeepAspectRatio, Qt::SmoothTransformation)
+            : image;
+    const auto path = CoverArtworkPath(program_id);
+    if (!Common::FS::CreateDirs(path.parent_path())) {
+        return false;
+    }
+    QSaveFile file(QString::fromStdString(Common::FS::PathToUTF8String(path)));
+    return file.open(QIODevice::WriteOnly) && scaled.save(&file, "PNG") && file.commit();
+}
+
 bool SaveCustomArtwork(u64 program_id, const QImage& image) {
     if (program_id == 0 || image.isNull()) {
         return false;

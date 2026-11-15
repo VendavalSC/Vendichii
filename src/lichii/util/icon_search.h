@@ -52,7 +52,7 @@ struct ArtworkLookupResult {
 // UI thread; it stops within 30 seconds or as soon as cancel is set.
 ArtworkLookupResult LookUpSteamGridDbArtwork(const std::string& title, const std::string& api_key,
                                              const std::atomic_bool& cancel,
-                                             bool prefer_newest = false);
+                                             bool prefer_newest = false, bool cover = false);
 
 // Looks an icon up by game name on switchiconshowdown.com, falling back to SteamGridDB when the
 // user has set an API key. The search runs in the background under one 10 second deadline; errors,

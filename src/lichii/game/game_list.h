@@ -188,6 +188,11 @@ private:
     QLabel* library_count = nullptr;
     void SetupLibraryChrome();
     void UpdateLibraryCount();
+    /// Box art for the library covers, from SteamGridDB's portrait grids (needs the API key):
+    /// once per game without a cover file and per session.
+    void QueueCoverLookups();
+    void ShowCover(u64 program_id);
+    QSet<u64> cover_attempted;
 
     GameTree* tree_view = nullptr;
     GameGrid* grid_view = nullptr;
