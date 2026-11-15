@@ -27,7 +27,18 @@ not stall while the driver compiles them.
 3. At boot, after the shader cache's boot builds, `PipelineCache::PreparePrecompiled` builds every
    pipeline of that file once and drops it, as jobs of the shader job scheduler. The driver keeps
    the compiled code in its own cache, and Lichii keeps each pipeline's shader infos and SPIR-V
-   (`precompiled_infos.fork-v<N>.bin`).
+   (`precompiled_kept.fork-v<N>.bin` and its index), as each one finishes. The setting "Prepare
+   precompiled shaders" (`precompiled_prepare`) picks when: **While playing** (default) starts the
+   game at once and prepares on a few shader jobs at a time behind the game's own (a quarter of the
+   CPU threads, 1 to 4; `EDEN_NX2_PRECOMPILED_THREADS=<n>`), compute programs first, then each
+   vertex/pixel pair's most likely render state before its others, and the pipelines the disk
+   cache already holds last; each pipeline becomes drawable from kept infos as soon as it is done.
+   **Before the game starts** prepares on the loading screen with every CPU thread; its Skip
+   button continues in the background. Either way a later launch continues where one stopped
+   (closed, skipped or crashed). Ocarina of Time on an RX 9070 XT (RADV, Ryzen 7 9800X3D): about
+   21 pipelines a second per job with a cold driver cache (~26 min for 133,822 with 4 jobs), about
+   1,000 a second with 4 jobs when Mesa's cache already holds them (a new emulator build), 50 s on
+   the loading screen then.
 4. When a draw first needs a pipeline the file predicted, the GPU thread checks that the game's state
    answers the recorded environments' questions as they were answered
    (`FileEnvironment::AnswersHoldFor`: a constant buffer value only used as a texture handle stands
@@ -63,8 +74,9 @@ precompiled keys can only match draws if both sides clear them. The attribute ma
 vertex program's header; a program found to load an attribute its header does not list is logged,
 its pipeline is dropped once, and its keys keep every attribute type from then on.
 
-The preparation step needs a driver that keeps its own pipeline cache (NVIDIA and AMD's proprietary
-drivers, as `DriverCachesPipelines` lists); elsewhere it runs only with `EDEN_NX2_PRECOMPILED=1`.
+The preparation step needs a driver that keeps its own pipeline cache (NVIDIA's and AMD's
+proprietary drivers, and RADV while Mesa's shader cache is on, as `Device::DriverCachesPipelines`
+says); elsewhere it runs only with `EDEN_NX2_PRECOMPILED=1`.
 Records carry the driver of the machine that recorded them; they are prepared with this machine's,
 as draws key them, so a driver update only means preparing again.
 
@@ -78,45 +90,59 @@ log shows it as prepared pipelines that still take hundreds of milliseconds to b
 ## Commands
 
 ```
+nx2-precompile build    --game GAME.nup|ROMFS_DIR --out precompiled.fork-v<N>.nx2prep --cache CACHE [--cache CACHE ...] [--states N]
 nx2-precompile extract  --game GAME.nup|ROMFS_DIR --out PREFIX [--packages merged|union] [--threads N]
 nx2-precompile scan     --pkg PREFIX.programs --out PREFIX [--priors FILE] [--threads N]
 nx2-precompile validate --pkg PREFIX.programs --cache CACHE.bin --out PREFIX [--priors FILE]
 nx2-precompile cache-export --cache lichii-cache.v2.bin --out CACHE.bin
 nx2-precompile mesh-envs --pkg PREFIX.programs --cache DRAWS.tsv --out PREFIX [--priors FILE]
 nx2-precompile check    --file precompiled.fork-v<N>.nx2prep
-nx2-precompile recipe   --file precompiled.fork-v<N>.nx2prep --game GAME --out GAME.nx2recipe
-nx2-precompile assemble --recipe GAME.nx2recipe --game GAME --out precompiled.fork-v<N>.nx2prep
-nx2-precompile audit    --recipe GAME.nx2recipe --game GAME
 nx2-precompile cache-version
 ```
 
-## Recipes
+`build` is `run_pipeline.sh` up to the precompiled file (extract, priors, scan, game tables, mesh
+draws and environments, `build_precompiled.py` with `--k 4 --mesh-k 2`) in one process, without
+Python: the Python steps are ported to C++ in `video_core/nx2_precompile_build.cpp`, and the file
+is the scripts' byte for byte (checked on Ocarina of Time with one cache and with two, one of them
+of the format before the shader cache v2). It leaves out the checks (`validate`, the held-out
+check, `check`, the SPIR-V emit check). Ocarina of Time: 37 s on 16 threads, against
+about 50 s for the script. `--states N` (1 to 16, default 4) is the script's `--k`: the predicted
+render states written per vertex/pixel pair, from the most likely on (the script takes the same
+range and default). The file's records, and the time the emulator takes to prepare them, grow with
+it. A pair the model has fewer distinct states for is counted as "pair short of predicted states"
+in the build's summary.
 
-A precompiled file holds the game's shader code, so it is not something to share. A recipe
-(`video_core/nx2_recipe.h`) is the same file without it: for every pipeline, its render state and,
-for each of its programs, a fingerprint (part of a SHA-256 of the program) and the facts its
-translation asked for. A player turns it back into their own precompiled file with their own copy of
-the game: `assemble`, or in Lichii the game list's "Prepare Precompiled Shaders from Recipe...". The
-Ocarina of Time file of 133,016 pipelines (1.17 GB) is a recipe of 1.3 MB.
+## In the emulator
 
-A recipe carries no program code or program header. Making one withholds, with its pipelines, any
-environment whose program header is not its code's, whose mesh geometry header is neither derivable
-from the code nor zero, or whose layout is unknown; and it refuses to write a recipe in which it
-finds 32 bytes of any of the game's programs (`Report::environments_withheld`, `FindGameCode`). That
-search is a sampling check, not a proof: it looks for 32-byte windows with at least 16 nonzero
-bytes, starting at every fourth offset of each program. `audit` runs that check on a recipe from
-elsewhere against every program of every package and version in the game's files; run it before
-sharing one. What a recipe does keep from the game are
-the values the translation read: constant buffer values, texture types and formats, storage buffer
-locations. A recipe is made for one game version and one cache version, and is built again when
-either changes. Making the same recipe twice gives the same file.
+The same pipeline runs in Lichii from the player's own play (`VideoCommon::Nx2Precompile::Build`,
+the tool's commands live in `video_core/nx2_precompile.cpp`):
 
-### Making a recipe for a game
+- The game list's "Build Precompiled Shaders from My Play..." reads the game's files and the
+  title's `lichii-cache.v2.bin`, and writes `precompiled.fork-v<N>.nx2prep` next to it, with a
+  progress window. A precompiled file from elsewhere (the tool) is replaced only after asking.
+- At launch, a Switch 2 game (a NUP) whose cache has recorded 1,000 pipelines or more and has no
+  precompiled file gets the offer to build one before it starts (Build now, Not now, Don't ask for
+  this game), and again once the cache has grown by a quarter (at least 500) since the last build,
+  or by 1,000 since the player said not now. `precompiled_from_play.fork-v<N>.txt` in the title's
+  shader folder remembers which (`built N`, `declined N`, `never`). A precompiled file without
+  that note (one the tool made) is left alone.
 
-One person does this per game version and cache version; everyone else only needs the recipe.
+The precompiled file is then prepared as any other (see step 3 above). Its shader code comes from
+the player's own copy of the game, so it is never shared.
+
+The extractor used to give its programs and variations in whatever order its threads found them,
+so two runs listed the copies of a shared program in different orders, and the predictions that
+depend on which copy comes first differed. It now puts them in the order they are first found in
+file order (the origin rule already was), so the same game and caches always give the same file.
+
+## Making a precompiled file with the tool
+
+The emulator does this itself (see above). The tool's chain is the same, with the checks it adds,
+for working on the predictions:
 
 1. Build Lichii and the tool with `-DENABLE_DEBUG_TOOLS=ON` (targets `yuzu` and `nx2-precompile`).
-   Check `nx2-precompile cache-version` against the Lichii build players will use; they must match.
+   Check `nx2-precompile cache-version` against the Lichii build that will read the file; they must
+   match.
    Install Python 3.11 or newer (no packages needed).
 2. Play the game in Lichii for a while, with the NVIDIA cache size set as above. Every pipeline the
    game builds is recorded in the title's shader cache, `cache/shader/<title id>/lichii-cache.v2.bin`
@@ -137,22 +163,20 @@ One person does this per game version and cache version; everyone else only need
    compute records are the older cache format's records byte for byte, which the other commands
    and the Python scripts read. Caches of the older format are read as they are.
 
-   For an unpacked game, `NX2_GAME` is its `romfs` folder; the recipe takes the game's title ID
-   from the `exefs/main.npdm` beside it, so the game list's recipe menu accepts it.
+   For an unpacked game, `NX2_GAME` is its `romfs` folder.
 
-   About 8 minutes for Ocarina of Time. It writes `out/precompiled.fork-v<N>.nx2prep` and
-   `out/game.nx2recipe` (`NX2_RECIPE` names another), and ends with the audit, which must report
-   0 pieces of code.
-4. Optionally test it: start from an empty shader folder, prepare the recipe in Lichii (right-click
-   the game, "Prepare Precompiled Shaders from Recipe..."), boot, play somewhere new, then run
-   `analyze_session.sh` on that session's cache and log to see what still compiled at runtime.
-5. Share the recipe, named after the game and its version (for example
-   `Ocarina of Time v131072.nx2recipe`). A new game update or a Lichii build with another cache
-   version needs the steps again. For a new cache version, the caches recorded under older ones
-   can still be learned from (the Ocarina of Time file for v54 was built from v52 and v53 caches);
-   only the precompiled file must be built by a tool of the new version. The scripts read every
-   cache in v53's layout, whose task and mesh environments have fields an older layout lacks: a
-   cache whose task or mesh records lack them must be converted first.
+   About 8 minutes for Ocarina of Time (`nx2-precompile build` writes the same file in under a
+   minute, without the checks). It writes `out/precompiled.fork-v<N>.nx2prep`.
+4. Optionally test it: start from an empty shader folder, copy the file into the title's shader
+   folder, boot, play somewhere new, then run `analyze_session.sh` on that session's cache and log
+   to see what still compiled at runtime.
+5. The file holds the game's shader code, lowered: it is for the copy of the game it was made from
+   and is not to be shared. A new game update or a Lichii build with another cache version needs
+   it built again. For a new cache version, the caches recorded under older ones can still be
+   learned from (the Ocarina of Time file for v54 was built from v52 and v53 caches); only the
+   precompiled file must be built by a tool of the new version. The scripts read every cache in
+   v53's layout, whose task and mesh environments have fields an older layout lacks: a cache whose
+   task or mesh records lack them must be converted first.
 
 `run_pipeline.sh CACHE.bin...` runs the whole chain from the game (`NX2_GAME`, its `.nup`) and the
 disk caches recorded while playing it; see the script's header for the other variables. It needs
@@ -194,23 +218,32 @@ u64 offset and u64 size; per record u8 kind (0 graphics, 1 compute), u8 environm
 reserved, u32 environment indices in stage order, then the 1056-byte graphics or 24-byte compute key.
 Environments are stored once and shared by the records that use them.
 
-`precompiled_infos.fork-v<N>.bin`, written by the preparation step next to it: `NX2INFO3`, u32 stamp
-size and the stamp (`precompiled_prepared`'s line: the file, driver and build it was written for),
-u64 index offset, the blobs (a `Shader::SerializeInfo` info, or one zstd frame of a stage's SPIR-V
-words), then the index: u32 record count, u32 blob count, per record u64 key hash, u8 environment
-count, u8 kind (0 graphics, 1 compute: stage 0), 2 bytes 0, u32 environments[5], u32 info blobs[5],
-u32 SPIR-V blobs[5] (per pipeline stage, ~0 for none), and per blob u64 offset, u32 size, u32 0.
-Ocarina of Time: 753 MiB. The stamp holds the build's `scm_rev`: a build that changes the translator
-without a new revision needs `EDEN_NX2_PRECOMPILED_FORCE=1`, or its kept SPIR-V is the old one's.
+`precompiled_kept.fork-v<N>.bin` and `precompiled_kept_index.fork-v<N>.bin`, written by the
+preparation step next to it (`video_core/precompiled_store.h`). The data file: `NX2PDAT1`, u32 stamp
+size and the stamp (the file, driver, build and shader settings it was written for), then the blobs
+(a `Shader::SerializeInfo` info, or one zstd frame of a stage's SPIR-V words). The index:
+`NX2PIDX1`, u32 version 1, u32 the precompiled file's record count, u32 stamp size and the stamp,
+then entries appended as the step runs: a blob (u8 1, u8 kind 0 info / 1 SPIR-V, u16 0, u32 size,
+u64 offset, u64 CityHash64 of the info's bytes or the SPIR-V's words), a prepared record (u8 2, u8
+environment count, u8 flags 1 compute / 2 failed, u8 0, u32 record index, u64 key hash, u32
+environments[5], u32 info blobs[5], u32 SPIR-V blobs[5], ~0 for none), and the start (u8 3) or
+cancel (u8 4) of a record (3 bytes 0, u32 record index). A record's entry is written after the data
+it names is flushed; an open drops a cut-off tail and anything after an entry naming data the file
+lacks. A record two runs started and never finished or cancelled (crashes) is noted as failed and
+not prepared again. Another stamp starts both files again. Ocarina of Time: 730 MiB and 12 MiB.
+The stamp holds the build's `scm_rev`: a build that changes the translator without a new revision
+needs `EDEN_NX2_PRECOMPILED_FORCE=1`, or its kept SPIR-V is the old one's. Infos read for a draw are
+checked against their hash. Files of the format before (`precompiled_infos`, `precompiled_prepared`,
+`precompiled_progress`) are deleted.
 
 ## Switches
 
 - `EDEN_NX2_PRECOMPILED=0`: skip the preparation step; `1`: run it also on drivers without their
   own pipeline cache.
-- `EDEN_NX2_PRECOMPILED_FORCE=1`: prepare again although `precompiled_prepared.fork-v<N>.txt` says the
-  file was prepared for this driver and build.
-- `EDEN_NX2_EVICT_AFTER_FRAMES=<frames>`: frames a graphics pipeline may go unused before it is
-  destroyed (default 9000); `0` keeps every pipeline.
+- `EDEN_NX2_PRECOMPILED_FORCE=1`: prepare again from the first record although the kept files say
+  the file was (partly) prepared for this driver and build.
+- `EDEN_NX2_PRECOMPILED_THREADS=<n>`: shader jobs the preparation keeps in flight while the game
+  runs (default a quarter of the CPU threads, 1 to 4).
 - `EDEN_NX2_PIPELINE_LOG_LIMIT=<n>`: how many runtime pipeline builds over 2 ms are logged (default
   400; builds over 100 ms are always logged).
 - `EDEN_NX2_PRECOMPILED_FAST=0`: translate precompiled pipelines on the GPU thread like the others

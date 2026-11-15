@@ -4,7 +4,6 @@
 // SPDX-FileCopyrightText: Copyright 2024 Torzu Emulator Project
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// SPDX-FileCopyrightText: Copyright 2023 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "shared_translation.h"
@@ -27,6 +26,15 @@ namespace ConfigurationShared {
  * @param parent Object used for translation lookups.
  * @return The translation map.
  */
+QString PrecompiledPrepareRerunCauses() {
+    // The parts of the store's stamp (PipelineCache::PreparePrecompiled) a player can change.
+    return QCoreApplication::translate(
+        "ConfigurationShared",
+        "Preparation runs again after an emulator update, a GPU driver update, a different GPU, "
+        "new precompiled shaders, or a change to the resolution, Fix bloom effects, Disable Loop "
+        "safety checks or graphics debugging.");
+}
+
 std::unique_ptr<TranslationMap> InitializeTranslations(QObject* parent) {
     std::unique_ptr<TranslationMap> translations = std::make_unique<TranslationMap>();
     const auto& tr = [](const char* text) -> QString { return QCoreApplication::translate("ConfigurationShared", text); };
@@ -142,23 +150,34 @@ std::unique_ptr<TranslationMap> InitializeTranslations(QObject* parent) {
            "other race conditions."));
 
     // Renderer
-    INSERT(Settings, hdr, tr("HDR"),
-           tr("Enables HDR output. Requires Vulkan and an HDR-enabled display.\n"
-              "Supports native HDR10 and scRGB output; SDR content is not converted to HDR.\n"
-              "HDR uses bilinear presentation without post-processing or frame generation.\n"
-              "Takes effect when a game starts."));
+    INSERT(Settings, hdr_mode, tr("HDR output:"),
+           tr("HDR output for games with an HDR mode. Requires Vulkan.\n"
+              "Off (default): always SDR.\n"
+              "Auto: HDR while Windows HDR (\"Use HDR\") is on for the monitor that shows the "
+              "game, SDR otherwise and on hosts that cannot tell.\n"
+              "On: HDR whenever the display driver offers an HDR format.\n"
+              "The game is told the display is HDR only while Lichii really presents HDR. SDR "
+              "games and menus are shown at the reference white.\n"
+              "While HDR is active, anti-aliasing, post-processing and FSR/SGSR upscaling are off "
+              "and the window is scaled bilinearly. Frame generation keeps working.\n"
+              "Screenshots are tone mapped to SDR."));
+    INSERT(Settings, hdr_swapchain, tr("HDR format:"),
+           tr("HDR10: 10-bit PQ, what HDR displays take.\n"
+              "scRGB: 16-bit float. Try it if HDR shows banding, which some NVIDIA drivers do "
+              "with 10-bit in fullscreen."));
     INSERT(Settings, hdr_reference_white, tr("HDR Reference White"),
-           tr("Reference white in nits reported to the game. Default: 200 nits, matching the "
-              "observed Switch 2 HDR applet's starting value without matching saved display "
-              "calibration. Set to 0 to follow Switch 2 calibration: HDR Peak Luminance divided "
-              "by 1.5, rounded up and clamped to 50-300 nits.\n"
-              "Set a nonzero value to override calibration.\n"
-              "Does not rescale the final image. Takes effect when a game starts."));
+           tr("Reference white in nits reported to the game, the brightness of its HUD and "
+              "menus. 0 (default): Windows' SDR content brightness for the monitor, so the game "
+              "matches the desktop; elsewhere the Switch 2 calibration, HDR Peak Luminance "
+              "divided by 1.5, rounded up and clamped to 50-300 nits.\n"
+              "SDR games and menus are shown at this brightness while HDR is active, and HDR "
+              "screenshots map it to SDR white."));
     INSERT(Settings, hdr_peak_luminance, tr("HDR Peak Luminance"),
-           tr("Peak luminance in nits reported to the game. Default: 300 nits, matching the "
-              "observed Switch 2 HDR applet's starting value without matching saved display "
-              "calibration.\n"
-              "Does not rescale the final image. Takes effect when a game starts."));
+           tr("Peak luminance in nits reported to the game, which tone maps to it. 0 (default): "
+              "the monitor's peak from its EDID as Windows reports it; elsewhere 300 nits, the "
+              "Switch 2 HDR calibration's starting value.\n"
+              "Also the HDR10 metadata peak, and what an HDR image rolls off to on an SDR "
+              "screen."));
     INSERT(Settings, renderer_backend, tr("API:"),
            tr("Changes the output graphics API.\nVulkan is recommended."));
     INSERT(Settings, vulkan_device, tr("Device:"),
@@ -167,7 +186,8 @@ std::unique_ptr<TranslationMap> InitializeTranslations(QObject* parent) {
            tr("Forces to render at a different resolution.\n"
               "Higher resolutions require more VRAM and bandwidth.\n"
               "Options lower than 1X can cause artifacts."));
-    INSERT(Settings, scaling_filter, tr("Window Adapting Filter:"), QString());
+    INSERT(Settings, scaling_filter, tr("Window Adapting Filter:"),
+           tr("Bilinear while HDR output is active."));
     INSERT(Settings, game_dlss_network, tr("Use the game's own DLSS"),
            tr("Runs a Switch 2 game's own DLSS (its upscaling network, translated for this GPU) "
               "instead of AMD FSR 3.1 in its place.\nAMD FSR 3.1 still draws while the network is "
@@ -187,12 +207,22 @@ std::unique_ptr<TranslationMap> InitializeTranslations(QObject* parent) {
            tr("Replaces Ocarina of Time's native upscaler using scene depth and camera motion. "
               "Works on any supported Vulkan GPU. NVIDIA DLSS takes precedence when enabled and "
               "available. RCAS Sharpness controls sharpening. Takes effect when a game starts."));
+#if defined(__linux__) && !defined(__ANDROID__)
+    INSERT(Settings, amd_fsr4, tr("Use FSR 4 (fsr4-vk community Vulkan port) in place of FSR 3.1"),
+           tr("Uses fsr4-vk, a community Vulkan port of AMD's ML-based FSR 4.1.1 that Lichii's "
+              "x86-64 Linux packages include, where FSR replaces a game's upscaler (Ocarina of Time with "
+              "the setting above). It is not AMD's official FSR 4 and is not affiliated with or "
+              "endorsed by AMD. Radeon RX 6000 or newer, or an RDNA 3 Ryzen GPU, on Mesa's RADV "
+              "driver; RDNA 4 runs the FP8 network, older GPUs the INT8 one.\nIf FSR 4 can't run, "
+              "FSR 3.1 is used and the log says why. Takes effect when a game starts."));
+#else
     INSERT(Settings, amd_fsr4, tr("Use AMD FSR 4 in place of FSR 3.1"),
            tr("Uses AMD's ML-based FSR 4 where FSR replaces a game's upscaler (Ocarina of Time "
               "with the setting above). Radeon RX 6000 or newer, or a Ryzen AI processor, with a "
               "current AMD driver.\nNeeds AMD's FidelityFX runtime, which Lichii downloads from "
               "AMD when you ask. The files are AMD's, under AMD's licence. Without them, or if FSR 4 "
               "can't run, FSR 3.1 is used. Takes effect when a game starts."));
+#endif
     INSERT(Settings, nvidia_dlss, tr("Use NVIDIA DLSS in place of a game's DLSS (experimental)"),
            tr("Uses NVIDIA DLSS on GeForce RTX cards in place of a Switch 2 game's own DLSS, "
               "instead of AMD FSR 3.1.\nNeeds NVIDIA's Streamline loader, and NVIDIA DLSS unless "
@@ -210,10 +240,14 @@ std::unique_ptr<TranslationMap> InitializeTranslations(QObject* parent) {
               "game's render/output sizes. Native (DLAA) "
               "applies anti-aliasing at the game's render resolution, then scales to its output; "
               "Ocarina's 1440p mode stays at 1440p instead of reconstructing to 4K.\n"
-              "Explicit modes only apply when the game's render size is within NVIDIA's "
-              "supported range; otherwise Automatic is used and the fallback is logged. "
-              "This does not change the game's render resolution. Apply/OK updates it while "
-              "playing."));
+              "In The Legend of Zelda: Ocarina of Time (docked, with the Max Resolution add-on), "
+              "Balanced, Performance and Ultra Performance lower the game's render resolution "
+              "from 2560x1440 to 2276x1280, 1920x1080 and 1280x720 before DLSS reconstructs 4K. "
+              "That resolution changes when the game starts.\n"
+              "In other games, explicit modes only apply when the game's render size is within "
+              "NVIDIA's supported range; otherwise Automatic is used and the fallback is logged. "
+              "There they don't change the game's render resolution. Apply/OK updates the mode "
+              "while playing."));
     INSERT(
         Settings, nvidia_dlss_preset, tr("NVIDIA DLSS model preset:"),
         tr("Applies only when a game uses its own DLSS.\nM (DLSS 4.5) is Lichii's default for "
@@ -226,7 +260,8 @@ std::unique_ptr<TranslationMap> InitializeTranslations(QObject* parent) {
            "NVIDIA app overrides may supersede this choice. Apply/OK updates it while playing."));
     INSERT(Settings, anti_aliasing, tr("Anti-Aliasing Method:"),
            tr("The anti-aliasing method to use.\nSMAA offers the best quality.\nFXAA "
-              "can produce a more stable picture in lower resolutions."));
+              "can produce a more stable picture in lower resolutions.\nOff while HDR output "
+              "is active."));
     INSERT(Settings, oot_anti_aliasing, tr("Ocarina of Time anti-aliasing:"),
            tr("The Legend of Zelda: Ocarina of Time only.\nGame: the game's own anti-aliasing "
               "network, which sharpens heavily.\nNo sharpening: the image as the game renders it, "
@@ -289,13 +324,20 @@ std::unique_ptr<TranslationMap> InitializeTranslations(QObject* parent) {
     INSERT(Settings, bg_green, QString(), QString());
     INSERT(Settings, bg_blue, QString(), QString());
 
-    INSERT(Settings, frame_gen, tr("Enable Frame Generation"), QString());
+    INSERT(Settings, frame_gen, tr("Enable Frame Generation"),
+           tr("Paused while HDR output is active."));
     INSERT(Settings, frame_gen_type, tr("Frame Generation Type"),
            tr("AMD FSR Frame Generation (Ocarina): AMD's official frame generation fed with the "
               "game's camera and Link's motion and its depth (Windows, Resolution 1X; restart "
               "Vendichii after picking it). Needs AMD's FidelityFX files, downloaded from the "
               "FSR 4 option.\nAMD FSR 3 Frame Generation: AMD's interpolation from the image "
-              "alone, for any game."));
+              "alone, for any game.\nOptical Flow Interpolation is built in and runs on any GPU."
+              "\nNVIDIA DLSS Frame Generation (Windows only) needs a GeForce RTX 40 series or newer "
+              "GPU (3x and 4x need an RTX 50 series), Hardware-accelerated GPU scheduling on, "
+              "\"Use NVIDIA DLSS\" on and NVIDIA's files from the NVIDIA DLSS panel. It runs in "
+              "Ocarina of Time only, docked, with DLSS as its upscaler; elsewhere Optical Flow "
+              "Interpolation runs instead. VSync is off while it runs. Choosing it takes effect "
+              "when a game starts."));
     INSERT(Settings, amd_frame_gen_version, tr("AMD Frame Generation Version"),
            tr("Auto: FSR 4 frame generation where AMD's driver offers it (Radeon RX 9000), FSR 3.1 "
               "elsewhere. FSR 3.1: lighter. Takes effect when Vendichii restarts."));
@@ -367,14 +409,31 @@ std::unique_ptr<TranslationMap> InitializeTranslations(QObject* parent) {
            tr("Enables GPU vendor-specific pipeline cache.\nThis option can improve shader loading "
               "time significantly in cases where the Vulkan driver does not store pipeline cache "
               "files internally."));
+    INSERT(Settings, precompiled_prepare, tr("Prepare precompiled shaders:"),
+           tr("Only for games with precompiled shaders (built from your play in the game list). "
+              "Preparing compiles every shader in them once, so new areas don't stutter, and "
+              "takes a while (about 10 minutes for Ocarina of Time on every CPU thread).\nWhile "
+              "playing: the game starts right away and a few shader threads prepare in the "
+              "background, the shaders most likely to be needed first; the status bar shows the "
+              "progress.\nBefore the game starts: the loading screen prepares on every CPU "
+              "thread first, with a Skip button that continues in the background.\nEither way, "
+              "work done is kept: closing the game continues it at the next launch.\nNever: "
+              "precompiled shaders are neither prepared nor used, and shaders compile the first "
+              "time the game uses them, as without precompiled shaders.\nA change applies at "
+              "the next launch. ") +
+               PrecompiledPrepareRerunCauses());
     INSERT(Settings, precache_shaders, tr("Precache shaders before game start:"),
            tr("Builds shaders on the loading screen, on every CPU thread, so they don't stutter "
-              "the first time the game uses them: the compute shaders found in the game files, "
-              "and the shaders saved by earlier play sessions that the normal shader loading "
-              "leaves for later. The first launch reads the game files and takes a few minutes; "
-              "later launches only build what is new, until the GPU driver changes. The loading "
-              "screen has a Skip button.\nAsk asks at launch while the game has never been "
-              "precached."));
+              "the first time the game uses them: the compute shaders found in the game files. "
+              "The first launch reads the game files and takes a few minutes; later launches "
+              "only build what is new, until the GPU driver changes. The loading screen has a "
+              "Skip button.\nAsk asks at launch while the game has never been precached."));
+    INSERT(Settings, build_all_cached_shaders, tr("Build all cached shaders before game start"),
+           tr("Builds every shader saved by earlier play sessions on the loading screen and keeps "
+              "them built, so places you visited long ago don't stutter. Without it, only the "
+              "shaders of recent sessions are built there and the rest in the background or when "
+              "the game first needs them.\nLoading takes longer and uses more memory, about 0.3 "
+              "MB per shader, up to a quarter of the RAM. Takes effect when a game starts."));
     INSERT(Settings, native_async_draws, tr("Switch 2 draws with unbuilt pipelines:"),
            tr("Only applies when asynchronous shader building is on. Decides what a Switch 2 draw "
               "does when its graphics pipeline is still building.\n"
@@ -400,10 +459,27 @@ std::unique_ptr<TranslationMap> InitializeTranslations(QObject* parent) {
     INSERT(Settings, mkw_30fps, tr("Mario Kart World: 30 FPS mode"),
            tr("Forces the game to use its native 30 FPS mode at normal game speed. "
               "Takes effect after restarting the game."));
+    INSERT(Settings, mkw_60fps, tr("Mario Kart World: 60 FPS mode"),
+           tr("Forces the game's 60 FPS mode everywhere, not only in cutscenes. The game "
+              "advances one 60 FPS step per frame, so it never runs fast. Takes effect after "
+              "restarting the game and takes precedence over the 30 FPS mode."));
+    INSERT(Settings, mkw_60fps_fallback, tr("Mario Kart World: drop to 30 FPS when slow"),
+           tr("Only applies with the 60 FPS mode. When your PC can't hold 60 FPS, the game "
+              "switches to its 30 FPS mode and keeps normal speed, then tries 60 again every few "
+              "seconds. Turn it off to stay at 60 FPS, where slow frames play in slow motion. "
+              "Takes effect after restarting the game."));
     INSERT(Settings, mkw_dynamic_fps, tr("Mario Kart World: dynamic FPS (experimental)"),
            tr("Lets the game adjust between 30 and 60 FPS using whole-frame timing to maintain "
               "normal game speed. Takes effect after restarting the game and takes precedence over "
               "the 30 FPS mode."));
+    INSERT(Settings, hyrule_dynamic_fps,
+           tr("Hyrule Warriors: Age of Imprisonment: dynamic FPS (experimental)"),
+           tr("Drops to 30 FPS with the game's split-screen time step while the game runs below "
+              "about 50 FPS, so heavy slowdowns don't slow down the game, and tries 60 FPS again "
+              "every few seconds."));
+    INSERT(Settings, hyrule_30fps, tr("Hyrule Warriors: Age of Imprisonment: 30 FPS mode"),
+           tr("Always runs at 30 FPS with the game's split-screen time step, at normal game speed. "
+              "Takes precedence over dynamic FPS."));
     INSERT(Settings, barrier_feedback_loops, tr("Barrier feedback loops"),
            tr("Improves rendering of transparency effects in specific games."));
     INSERT(Settings, enable_buffer_history, tr("Enable buffer history"),
@@ -647,6 +723,7 @@ std::unique_ptr<ComboboxTranslationMap> ComboboxEnumeration(QObject* parent) {
                           {
                               PAIR(FrameGenType, Lsfg, tr("Lossless Scaling (LSFG)")),
                               PAIR(FrameGenType, Fsr3, tr("Optical Flow Interpolation (built-in)")),
+                              PAIR(FrameGenType, NvidiaDlssG, tr("NVIDIA DLSS Frame Generation")),
                               PAIR(FrameGenType, AmdFsr3, tr("AMD FSR 3 Frame Generation (optical flow, any game)")),
                               PAIR(FrameGenType, AmdFsr, tr("AMD FSR Frame Generation (Ocarina, motion vectors, restart)")),
                           }});
@@ -684,6 +761,17 @@ std::unique_ptr<ComboboxTranslationMap> ComboboxEnumeration(QObject* parent) {
                           {
                               PAIR(OotAntiAliasing, Game, tr("Game")),
                               PAIR(OotAntiAliasing, NoSharpening, tr("No sharpening")),
+                          }});
+    translations->insert({Settings::EnumMetadata<Settings::HdrMode>::Index(),
+                          {
+                              PAIR(HdrMode, Off, tr("Off")),
+                              PAIR(HdrMode, Auto, tr("Auto")),
+                              PAIR(HdrMode, On, tr("On")),
+                          }});
+    translations->insert({Settings::EnumMetadata<Settings::HdrSwapchain>::Index(),
+                          {
+                              PAIR(HdrSwapchain, Hdr10, tr("HDR10 (10-bit)")),
+                              PAIR(HdrSwapchain, Scrgb, tr("scRGB (16-bit float)")),
                           }});
     translations->insert({Settings::EnumMetadata<Settings::AspectRatio>::Index(),
                           {
@@ -809,6 +897,12 @@ std::unique_ptr<ComboboxTranslationMap> ComboboxEnumeration(QObject* parent) {
                           {
                               PAIR(ConsoleMode, Docked, tr("Docked")),
                               PAIR(ConsoleMode, Handheld, tr("Handheld")),
+                          }});
+    translations->insert({Settings::EnumMetadata<Settings::PrecompiledPrepare>::Index(),
+                          {
+                              PAIR(PrecompiledPrepare, WhilePlaying, tr("While playing")),
+                              PAIR(PrecompiledPrepare, BeforeStart, tr("Before the game starts")),
+                              PAIR(PrecompiledPrepare, Never, tr("Never")),
                           }});
     translations->insert({Settings::EnumMetadata<Settings::PrecacheShaders>::Index(),
                           {

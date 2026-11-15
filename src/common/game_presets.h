@@ -58,5 +58,6 @@ inline bool ApplyOcarinaOfTimePreset(Values& settings, u64 program_id, bool acce
     SetOcarinaOfTimeRecommendedSettings(settings, false);
     return true;
 }
+inline constexpr u64 HyruleWarriorsProgramId = 0x04003F40232DE000ULL;
 
 } // namespace Settings

@@ -9,6 +9,8 @@
 #include <cstddef>
 #include <memory>
 #include <mutex>
+#include <optional>
+#include <span>
 #include <vector>
 #include "common/common_types.h"
 
@@ -27,6 +29,38 @@ struct PerfStatsResults {
     double frametime;
     /// Ratio of walltime / emulated time elapsed
     double emulation_speed;
+};
+
+struct FrameTimeSummary {
+    float min_ms;
+    float median_ms;
+    float max_ms;
+};
+
+/// Min, median and max of frame times in milliseconds; nullopt when there are none.
+std::optional<FrameTimeSummary> Summarize(std::span<const float> frame_times_ms);
+
+/// The last few seconds of present-to-present intervals, for the performance overlay.
+class FrameTimeHistory {
+public:
+    using Clock = std::chrono::steady_clock;
+    static constexpr std::size_t Capacity = 2048;
+
+    struct Entry {
+        Clock::time_point end;
+        float ms;
+    };
+
+    void Push(Clock::time_point end, float ms);
+    void Clear();
+
+    /// Entries that ended within `window` of the newest one, oldest first.
+    std::vector<Entry> Recent(Clock::duration window) const;
+
+private:
+    std::array<Entry, Capacity> entries{};
+    std::size_t next{};
+    std::size_t count{};
 };
 
 /**
@@ -57,6 +91,12 @@ public:
      */
     double GetLastFrameTimeScale() const;
 
+    /// Starts or stops recording each present's interval. Starting clears the old entries.
+    void SetFrameTimeHistoryEnabled(bool enabled);
+
+    /// Present intervals that ended within `window` of the newest one, oldest first.
+    std::vector<FrameTimeHistory::Entry> GetRecentFrameTimes(Clock::duration window) const;
+
 private:
     /// EDEN_FPS_LOG: appends one CSV line per second of game frames (fps, 1% low, worst frame)
     /// and one hitch line per frame of 25 ms or more
@@ -79,6 +119,9 @@ private:
     /// Stores an hour of historical frametime data useful for processing and tracking performance
     /// regressions with code changes.
     std::array<double, 216000> perf_history{};
+
+    FrameTimeHistory frame_time_history;
+    bool frame_time_history_enabled{};
 
     /// Point when the cumulative counters were reset
     Clock::time_point reset_point = Clock::now();

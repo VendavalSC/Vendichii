@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: Copyright 2026 Eden Emulator Project
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// SPDX-FileCopyrightText: Copyright 2019 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #pragma once
@@ -33,6 +32,7 @@
 #include "shader_recompiler/profile.h"
 #include "video_core/engines/maxwell_3d.h"
 #include "video_core/host1x/gpu_device_memory_manager.h"
+#include "video_core/bounded_store.h"
 #include "video_core/renderer_vulkan/fixed_pipeline_state.h"
 #include "video_core/renderer_vulkan/vk_buffer_cache.h"
 #include "video_core/renderer_vulkan/vk_compute_pipeline.h"
@@ -41,6 +41,7 @@
 #include "video_core/renderer_vulkan/vk_texture_cache.h"
 #include "video_core/shader_cache.h"
 #include "video_core/shader_cache_v2/cache.h"
+#include "video_core/precompiled_store.h"
 #include "video_core/shader_jobs.h"
 #include "video_core/shader_stage_translation.h"
 
@@ -118,8 +119,9 @@ struct ComputePipelineCacheEntry {
     u32 rebuilds{};
     /// Whether a dispatch looked it up yet (kept only with EDEN_NX2_STUTTER_TRACE)
     bool used{};
-    /// Rebuild still compiling: dispatches keep using this entry's pipeline until it is ready
-    std::unique_ptr<ComputePipelineCacheEntry> pending;
+    /// A rebuild whose driver compile runs on a worker; this entry's pipeline is used until it is
+    /// built (a compile waited on by the dispatch stalled every GPU channel for 2-3 s)
+    std::unique_ptr<ComputePipelineCacheEntry> pending_rebuild;
 
     [[nodiscard]] ComputePipeline* Get(bool native, GPUVAddr address,
                                        const ComputePipelineCacheKey& key) const;
@@ -152,9 +154,12 @@ private:
     [[nodiscard]] GraphicsPipeline* BuiltPipeline(GraphicsPipeline* pipeline) noexcept;
 
     /// With `keep_pointers`, the slots an evicted pipeline of this key bound stay storage buffer
-    /// pointers whatever they hold now.
+    /// pointers whatever they hold now. `evicted`: a pipeline of this key was evicted.
     std::unique_ptr<GraphicsPipeline> CreateGraphicsPipeline(
-        const VideoCommon::EvictedPointerSlots::Slots* keep_pointers = nullptr);
+        const VideoCommon::EvictedPointerSlots::Slots* keep_pointers, bool evicted);
+
+    /// Builds the current key's pipeline again from what an evicted one kept, without translating
+    std::unique_ptr<GraphicsPipeline> RebuildGraphicsPipeline(KeptGraphicsStages kept);
 
     /// Logs a kept pointer slot (an index of keep_pointers) that this translation would otherwise
     /// have classified as no pointer: null, unmapped, or out of range right now.
@@ -222,12 +227,13 @@ private:
     [[nodiscard]] bool KeyFitsDevice(const GraphicsPipelineCacheKey& key) const;
 
     /// The boot load of the v2 cache (LoadDiskResources): `log` read, its records built as jobs
-    /// of shader_jobs
-    void LoadPipelinesV2(u64 title_id, std::shared_ptr<const VideoCommon::ShaderCacheV2::LogFile> log,
+    /// of shader_jobs. Without `build_at_boot` it builds, prebuilds and lowers again nothing.
+    void LoadPipelinesV2(u64 title_id,
+                         std::shared_ptr<const VideoCommon::ShaderCacheV2::LogFile> log,
                          std::stop_token stop_loading,
                          const VideoCore::DiskResourceLoadCallback& callback,
                          std::chrono::steady_clock::time_point load_begin, bool precache,
-                         std::unordered_set<u64> precached_pipelines);
+                         bool build_at_boot);
 
     /// Reads a v2 graphics record and translates its pipeline, left for Build(). Null when it
     /// doesn't translate, `incomplete` when the record lacks a value the translation reads.
@@ -261,38 +267,57 @@ private:
     /// only pipelines built during play.
     void QueueVulkanPipelineCacheSave();
 
-    /// One build of the shader precache: a pipeline built and destroyed
+    /// One build of the shader precache: a compute pipeline built and destroyed
     struct PrecacheJob {
-        u64 graphics_hash{}; ///< The cached graphics pipeline it builds, 0 for a compute program
         /// Translates the pipeline and returns its build, which is true when it built (the job's
         /// CPU and driver stages)
         Common::UniqueFunction<Common::UniqueFunction<bool>> translate;
         u64 cpu_bytes{};
     };
 
-    /// Shader precache before the game starts (precache_shaders), on every CPU thread: the cached
-    /// graphics pipelines this boot skipped (`jobs`; `precached` holds those built by earlier
-    /// precaches) and the compute programs of the title's precache file (made from the game files,
-    /// missing reads guessed) are built, then thrown away. They only fill the driver's shader
-    /// cache, so a later build of the same pipeline finds the driver's work done. Reports progress
-    /// through `callback` and returns when it is done, skipped from the loading screen or the load
-    /// is stopped.
-    void PrecacheShaders(u64 title_id, std::vector<PrecacheJob> jobs,
-                         std::unordered_set<u64> precached, std::stop_token stop_loading,
+    /// Shader precache before the game starts (precache_shaders), on every CPU thread: the compute
+    /// programs of the title's precache file (made from the game files, missing reads guessed) are
+    /// built, then thrown away. They only fill the driver's shader cache, so a later build of the
+    /// same pipeline finds the driver's work done. The cached graphics pipelines the boot skipped
+    /// are the background prebuild's. Reports progress through `callback` and returns when it is
+    /// done, skipped from the loading screen or the load is stopped.
+    void PrecacheShaders(u64 title_id, std::stop_token stop_loading,
                          const VideoCore::DiskResourceLoadCallback& callback);
 
     /// Builds and drops every pipeline of the game's precompiled file (written offline by
-    /// tools/nx2-precompile), so the driver's own cache holds them before they are first drawn.
-    /// Draws never use these pipelines: they build their own from the guest's shaders and find the
-    /// driver's compiled code. Runs once per precompiled file, driver and emulator build.
+    /// tools/nx2-precompile), so the driver's own cache holds them before they are first drawn,
+    /// and keeps each one's shader infos and SPIR-V (VideoCommon::PrecompiledStore,
+    /// precompiled_kept*.fork-v<N>.bin) for CreatePrecompiledGraphicsPipeline. Runs once per
+    /// precompiled file, driver and emulator build: on the loading screen or in the background
+    /// (precompiled_prepare), continuing what an earlier launch left.
     void PreparePrecompiled(const std::filesystem::path& base_dir, std::stop_token stop_loading,
                             const VideoCore::DiskResourceLoadCallback& callback);
 
-    /// The shader infos and SPIR-V the preparation step kept for the precompiled pipelines
-    /// (precompiled_infos.fork-v<N>.bin, written for the file, driver and build of `stamp`), and
-    /// the precompiled file's environment index; false when there are none for this stamp.
-    bool LoadPrecompiledInfos(const std::filesystem::path& precompiled,
-                              const std::filesystem::path& infos, const std::string& stamp);
+    struct PrecompiledPrep;
+    enum class PrecompiledPrepOutcome {
+        Finished,          ///< Every record prepared
+        Stopped,           ///< The load or the session stopped; a later launch continues
+        Skipped,           ///< Skipped from the loading screen; the background continues
+        SkippedForSession, ///< Skipped from the loading screen; nothing more this session
+    };
+
+    /// Prepares the records of `prep` not prepared yet: on the loading screen (`before_start`,
+    /// every CPU thread, reporting to `callback`, with its Skip button) or in the background.
+    PrecompiledPrepOutcome RunPrecompiledPrep(PrecompiledPrep& prep, std::stop_token stop,
+                                              bool before_start,
+                                              const VideoCore::DiskResourceLoadCallback* callback);
+
+    /// Stops the background preparation and waits for its jobs. What it kept stays.
+    void StopPrecompiledPrep();
+
+    /// GPU thread: the records the preparation kept since the last call become drawable.
+    void TakePrecompiledPublished();
+
+    /// GPU thread: a kept record becomes drawable (when it kept infos).
+    void AddPrecompiledRecord(const VideoCommon::PrecompiledStore::Record& record);
+
+    /// The bytes read for kept info `blob` are the ones kept.
+    bool KeptInfoIntact(u32 blob, std::span<const u8> bytes) const;
 
     /// A precompiled pipeline for the current key, drawn with the shader infos the preparation
     /// step kept while a worker builds it from the SPIR-V it kept (or, without it, translates
@@ -326,14 +351,21 @@ private:
     std::unordered_multimap<u64, PrecompiledRecord> precompiled_compute_records;
     std::vector<std::pair<u64, u64>> precompiled_env_index;         ///< Offset, size
     std::vector<std::pair<u64, u32>> precompiled_info_blobs;        ///< Offset, size (all blobs)
+    std::vector<u64> precompiled_blob_hashes; ///< Of each blob's content, by blob id
+    std::unique_ptr<PrecompiledPrep> precompiled_prep;
     std::filesystem::path precompiled_path;
     std::filesystem::path precompiled_infos_path;
     std::ifstream precompiled_file;       ///< GPU thread only
     std::ifstream precompiled_infos_file; ///< GPU thread only
     std::unordered_set<u64> precompiled_rejected; ///< Keys whose precompiled build failed
 
+    /// Whether native pipeline keys are made canonical (FixedPipelineState::CanonicalizeNative):
+    /// off when Prepare precompiled shaders is Never, so keys are made as without precompiled
+    /// pipelines. Set when a game's disk resources load, before its first key.
+    bool canonical_native_keys = true;
+
     /// Native pipelines: the key without state that cannot change the pipeline (see
-    /// FixedPipelineState::CanonicalizeNative).
+    /// FixedPipelineState::CanonicalizeNative). Unchanged when canonical_native_keys is off.
     void CanonicalizeNativeKey(GraphicsPipelineCacheKey& key,
                                std::span<const Shader::Environment* const> envs) const noexcept;
 
@@ -368,6 +400,8 @@ private:
     /// IR of the pipelines whose job emits their SPIR-V
     QueuedIrBudget queued_ir{VideoCommon::DefaultShaderJobBudget()};
     std::optional<ScheduledPrebuild<GraphicsPipelineCacheKey, GraphicsPipeline>> scheduled_prebuild;
+    /// When the boot load that started the background prebuild began, until the prebuild is done
+    std::optional<std::chrono::steady_clock::time_point> prebuild_load_begin;
 
     GraphicsPipelineCacheKey graphics_key{};
     /// Native titles: the state as the registers give it. FixedPipelineState refreshes some fields
@@ -384,7 +418,12 @@ private:
     s64 native_wait_used_us{}; ///< Budget spent since the last 10 s log line.
     std::deque<std::pair<u64, std::unique_ptr<GraphicsPipeline>>> evicted_pipelines; ///< (tick, pipeline)
     std::unordered_set<u64> used_and_evicted; ///< Key hashes of pipelines used this session, evicted since
+    std::unordered_set<u64> evicted_hashes;   ///< Key hashes of evicted pipelines not created again
     VideoCommon::EvictedPointerSlots evicted_pointer_slots;
+    /// The SPIR-V and stage infos of evicted pipelines, which build them again when used again
+    VideoCommon::BoundedStore<GraphicsPipelineCacheKey, KeptGraphicsStages> kept_stages{0};
+    u64 rebuilt_from_kept{};  ///< Since the last eviction
+    u64 translated_again{};   ///< Evicted pipelines translated again since the last eviction
 
     ::Common::unordered_map<ComputePipelineCacheKey, ComputePipelineCacheEntry> compute_cache;
     /// Replaced compute pipelines, destroyed once the GPU and their queued build are done with
@@ -425,7 +464,7 @@ private:
     std::atomic_bool flush_in_flight{};
 
     /// Requested first when the cache is destroyed, to stop a rewrite of the disk cache: Android
-    /// and yuzu_cmd load with a stop token that never stops
+    /// and lichii_cmd load with a stop token that never stops
     std::stop_source serialization_stop;
     Common::ThreadWorker serialization_thread;
     DynamicFeatures dynamic_features;

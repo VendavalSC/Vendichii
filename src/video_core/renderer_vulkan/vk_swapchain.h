@@ -1,16 +1,18 @@
 // SPDX-FileCopyrightText: Copyright 2026 Eden Emulator Project
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// SPDX-FileCopyrightText: Copyright 2019 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #pragma once
 
 #include <atomic>
+#include <optional>
+#include <span>
 #include <vector>
 
 #include "common/common_types.h"
 #include "video_core/renderer_vulkan/vk_amd_frame_gen.h"
+#include "common/settings_enums.h"
 #include "video_core/vulkan_common/vulkan_wrapper.h"
 
 namespace Layout {
@@ -22,16 +24,23 @@ namespace Vulkan {
 class Device;
 class Scheduler;
 
+/// The HDR swapchain pair the surface lists: the preferred encoding, else the other one, else
+/// nullopt (present SDR).
+std::optional<VkSurfaceFormatKHR> ChooseHdrSurfaceFormat(
+    std::span<const VkSurfaceFormatKHR> formats, Settings::HdrSwapchain preferred);
+
 class Swapchain {
 public:
-    /// Creates the initial SDR swapchain without probing HDR encodings.
+    /// Creates the initial swapchain in the requested format (SDR unless HDR output is active).
     /// Throws on startup failure rather than constructing an unusable presenter.
     explicit Swapchain(
         VkSurfaceKHR_T* surface,
         const Device& device,
         Scheduler& scheduler,
         u32 width,
-        u32 height);
+        u32 height,
+        VkSurfaceFormatKHR requested = {VK_FORMAT_B8G8R8A8_UNORM,
+                                        VK_COLOR_SPACE_SRGB_NONLINEAR_KHR});
     ~Swapchain();
 
     /// Creates (or recreates) the swapchain; returns false when deferred for zero extent.
@@ -107,6 +116,9 @@ public:
     VkFormat GetImageFormat() const {
         return surface_format.format;
     }
+
+    /// Hands the display the HDR10 mastering metadata (VK_EXT_hdr_metadata) of an HDR10 swapchain.
+    void SetHdrMetadata(u16 peak_luminance, u16 reference_white) const;
 
     /// Returns the cached SDR surface format, including while an HDR swapchain is active.
     VkFormat GetSdrImageFormat() const {
