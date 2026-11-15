@@ -10,6 +10,22 @@ SPDX-License-Identifier: GPL-3.0-or-later
     </qresource>
     <qresource prefix="lichii">
         <file>style.qss</file>
+        <file>icons/rail_library.png</file>
+        <file>icons/rail_library@2x.png</file>
+        <file>icons/rail_library_active.png</file>
+        <file>icons/rail_library_active@2x.png</file>
+        <file>icons/rail_folder.png</file>
+        <file>icons/rail_folder@2x.png</file>
+        <file>icons/rail_folder_active.png</file>
+        <file>icons/rail_folder_active@2x.png</file>
+        <file>icons/rail_settings.png</file>
+        <file>icons/rail_settings@2x.png</file>
+        <file>icons/rail_settings_active.png</file>
+        <file>icons/rail_settings_active@2x.png</file>
+        <file>icons/rail_search.png</file>
+        <file>icons/rail_search@2x.png</file>
+        <file>icons/rail_search_active.png</file>
+        <file>icons/rail_search_active@2x.png</file>
         <file>icons/apps.png</file>
         <file>icons/apps@2x.png</file>
         <file>icons/apps_active.png</file>

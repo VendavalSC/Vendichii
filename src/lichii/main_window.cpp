@@ -458,6 +458,17 @@ MainWindow::MainWindow(bool has_broken_vulkan)
         UISettings::values.theme =
             UISettings::themes[static_cast<size_t>(UISettings::Theme::LichiiDark)].second;
     }
+    // Vendichii's library: once, the theme, the cover grid and covers large enough to read.
+    if (UISettings::values.vendichii_ui_version.GetValue() < 1) {
+        UISettings::values.vendichii_ui_version = 1;
+        UISettings::values.theme =
+            UISettings::themes[static_cast<size_t>(UISettings::Theme::LichiiDark)].second;
+        UISettings::values.game_list_mode = Settings::GameListMode::GridView;
+        if (UISettings::values.game_cover_size.GetValue() < 128) {
+            UISettings::values.game_cover_size = 160;
+        }
+        UISettings::values.show_game_name = true;
+    }
     UpdateUITheme();
 
     SetDiscordEnabled(UISettings::values.enable_discord_presence.GetValue());
@@ -1639,6 +1650,7 @@ void MainWindow::ConnectWidgetEvents() {
     connect(game_list, &GameList::CopyTIDRequested, this, &MainWindow::OnGameListCopyTID);
     connect(game_list, &GameList::CreateShortcut, this, &MainWindow::OnGameListCreateShortcut);
     connect(game_list, &GameList::AddDirectory, this, &MainWindow::OnGameListAddDirectory);
+    connect(game_list, &GameList::OpenConfigureRequested, this, &MainWindow::OnConfigure);
     connect(game_list_placeholder, &GameListPlaceholder::AddDirectory, this,
             &MainWindow::OnGameListAddDirectory);
     connect(game_list, &GameList::ShowList, this, &MainWindow::OnGameListShowList);

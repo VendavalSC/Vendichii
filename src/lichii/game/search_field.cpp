@@ -5,6 +5,7 @@
 #include "game/search_field.h"
 #include "qt_common/config/uisettings.h"
 
+#include <QIcon>
 #include <QKeyEvent>
 #include <QToolButton>
 
@@ -95,6 +96,8 @@ GameListSearchField::GameListSearchField(GameList* parent) : QWidget{parent} {
     edit_filter->clear();
     edit_filter->installEventFilter(key_release_eater);
     edit_filter->setClearButtonEnabled(true);
+    edit_filter->addAction(QIcon(QStringLiteral(":/lichii/icons/rail_search.png")),
+                           QLineEdit::LeadingPosition);
     connect(edit_filter, &QLineEdit::textChanged, parent, &GameList::OnTextChanged);
     label_filter_result = new QLabel;
     label_filter_result->setObjectName(QStringLiteral("GameSearchResult"));

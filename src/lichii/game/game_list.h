@@ -138,6 +138,8 @@ signals:
     void LinkToRyujinxRequested(const u64& program_id);
     void OpenDirectory(const QString& directory);
     void AddDirectory();
+    /// Vendichii's side rail: its settings button.
+    void OpenConfigureRequested();
     void ShowList(bool show);
     void PopulatingCompleted();
     void SaveConfig();
@@ -181,6 +183,11 @@ private:
     GameListSearchField* search_field = nullptr;
     MainWindow* main_window = nullptr;
     QVBoxLayout* layout = nullptr;
+    /// Vendichii's library chrome: the side rail and the header above the games.
+    QWidget* library_rail = nullptr;
+    QLabel* library_count = nullptr;
+    void SetupLibraryChrome();
+    void UpdateLibraryCount();
 
     GameTree* tree_view = nullptr;
     GameGrid* grid_view = nullptr;

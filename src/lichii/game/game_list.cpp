@@ -13,6 +13,7 @@
 #include <QApplication>
 #include <QDir>
 #include <QFileInfo>
+#include <QHBoxLayout>
 #include <QHeaderView>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -71,14 +72,13 @@ GameList::GameList(FileSys::VirtualFilesystem vfs_, FileSys::ManualContentProvid
     layout = new QVBoxLayout;
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
-    setLayout(layout);
 
     item_model = new GameListModel(vfs, provider, play_time_manager, system, this);
 
     SetupViews();
 
     search_field = new GameListSearchField(this);
-    layout->addWidget(search_field);
+    SetupLibraryChrome();
 
     controller_navigation = new ControllerNavigation(system.HIDCore(), this);
 
@@ -135,6 +135,102 @@ GameList::~GameList() {
     artwork_cancel->store(true);
     artwork_pool.clear();
     UnloadController();
+}
+
+// Vendichii's library: a narrow rail of buttons on the left, and a header (title, game count,
+// search) above the views, whose own layout stays `layout`.
+void GameList::SetupLibraryChrome() {
+    auto* const outer = new QHBoxLayout(this);
+    outer->setContentsMargins(0, 0, 0, 0);
+    outer->setSpacing(0);
+
+    library_rail = new QWidget;
+    library_rail->setObjectName(QStringLiteral("LibraryRail"));
+    library_rail->setAttribute(Qt::WA_StyledBackground);
+    library_rail->setFixedWidth(60);
+    auto* const rail = new QVBoxLayout(library_rail);
+    rail->setContentsMargins(10, 12, 10, 12);
+    rail->setSpacing(10);
+    const auto rail_button = [this](const char* icon, const QString& tip) {
+        auto* const button = new QToolButton;
+        button->setObjectName(QStringLiteral("LibraryRailButton"));
+        QIcon glyph;
+        glyph.addFile(QStringLiteral(":/lichii/icons/rail_%1.png").arg(QLatin1String(icon)), {},
+                      QIcon::Normal, QIcon::Off);
+        glyph.addFile(QStringLiteral(":/lichii/icons/rail_%1_active.png").arg(QLatin1String(icon)),
+                      {}, QIcon::Normal, QIcon::On);
+        glyph.addFile(QStringLiteral(":/lichii/icons/rail_%1_active.png").arg(QLatin1String(icon)),
+                      {}, QIcon::Active, QIcon::Off);
+        button->setIcon(glyph);
+        button->setIconSize(QSize(20, 20));
+        button->setFixedSize(40, 40);
+        button->setToolTip(tip);
+        button->setCursor(Qt::PointingHandCursor);
+        return button;
+    };
+    auto* const library = rail_button("library", tr("Library"));
+    library->setCheckable(true);
+    library->setChecked(true);
+    connect(library, &QToolButton::clicked, this, [library] { library->setChecked(true); });
+    auto* const add_folder = rail_button("folder", tr("Add a game folder"));
+    connect(add_folder, &QToolButton::clicked, this, &GameList::AddDirectory);
+    auto* const settings = rail_button("settings", tr("Configure"));
+    connect(settings, &QToolButton::clicked, this, &GameList::OpenConfigureRequested);
+    rail->addWidget(library);
+    rail->addWidget(add_folder);
+    rail->addStretch();
+    rail->addWidget(settings);
+    outer->addWidget(library_rail);
+
+    auto* const column = new QWidget;
+    column->setObjectName(QStringLiteral("LibraryColumn"));
+    column->setAttribute(Qt::WA_StyledBackground);
+    auto* const column_layout = new QVBoxLayout(column);
+    column_layout->setContentsMargins(0, 0, 0, 0);
+    column_layout->setSpacing(0);
+
+    auto* const header = new QWidget;
+    header->setObjectName(QStringLiteral("LibraryHeader"));
+    header->setAttribute(Qt::WA_StyledBackground);
+    auto* const header_layout = new QHBoxLayout(header);
+    header_layout->setContentsMargins(20, 14, 16, 10);
+    header_layout->setSpacing(10);
+    auto* const title = new QLabel(tr("Library"));
+    title->setObjectName(QStringLiteral("LibraryTitle"));
+    library_count = new QLabel;
+    library_count->setObjectName(QStringLiteral("LibraryCount"));
+    search_field->setFixedWidth(280);
+    header_layout->addWidget(title);
+    header_layout->addWidget(library_count);
+    header_layout->addStretch();
+    header_layout->addWidget(search_field);
+    column_layout->addWidget(header);
+
+    auto* const body = new QWidget;
+    body->setLayout(layout);
+    column_layout->addWidget(body, 1);
+    outer->addWidget(column, 1);
+}
+
+void GameList::UpdateLibraryCount() {
+    if (library_count == nullptr) {
+        return;
+    }
+    QSet<qulonglong> games;
+    const std::function<void(const QStandardItem*)> walk = [&](const QStandardItem* item) {
+        for (int row = 0; row < item->rowCount(); ++row) {
+            const QStandardItem* const child = item->child(row);
+            if (child == nullptr) {
+                continue;
+            }
+            if (child->type() == static_cast<int>(GameListItemType::Game)) {
+                games.insert(child->data(GameListItemPath::ProgramIdRole).toULongLong());
+            }
+            walk(child);
+        }
+    };
+    walk(item_model->invisibleRootItem());
+    library_count->setText(tr("%n game(s)", "", static_cast<int>(games.size())));
 }
 
 void GameList::SetupViews() {
@@ -294,6 +390,7 @@ void GameList::OnFilterCloseClicked() {
 
 void GameList::OnPopulatingCompleted(const QStringList& watch_list) {
     emit ShowList(!item_model->IsEmpty());
+    UpdateLibraryCount();
 
     // favorites row
     if (m_isTreeMode) {

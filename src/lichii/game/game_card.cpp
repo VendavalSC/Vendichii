@@ -8,6 +8,7 @@
 #include <QTextOption>
 #include "game_card.h"
 #include "qt_common/config/uisettings.h"
+#include "qt_common/game_list/model.h"
 
 GameCard::GameCard(QObject* parent) : QStyledItemDelegate{parent} {
     setObjectName("GameCard");
@@ -18,92 +19,84 @@ void GameCard::paint(QPainter* painter, const QStyleOptionViewItem& option,
     if (!index.isValid())
         return;
 
+    // Vendichii's library card: the cover with rounded corners, a leaf green ring when selected
+    // (wind blue on hover), and the title and play time under it, aligned to the cover's left.
     painter->save();
     painter->setRenderHint(QPainter::Antialiasing);
+    painter->setRenderHint(QPainter::SmoothPixmapTransform, true);
 
-    constexpr int cardCornerRadius = 10;
-
+    constexpr int radius = 9;
     const QRect cardRect = getCardRect(option, index);
-
-    QPalette palette = option.palette;
-    QColor backgroundColor = palette.window().color();
-    QColor borderColor = palette.dark().color();
-    QColor textColor = palette.text().color();
-
-    // highlight on select or hover
-    if (option.state & QStyle::State_Selected) {
-        backgroundColor = palette.highlight().color();
-        borderColor = palette.highlight().color().lighter(150);
-        textColor = palette.highlightedText().color();
-    } else if (option.state & QStyle::State_MouseOver) {
-        backgroundColor = backgroundColor.lighter(120);
-    }
-
-    painter->setBrush(backgroundColor);
-    painter->setPen(QPen(borderColor, 1));
-    painter->drawRoundedRect(cardRect, cardCornerRadius, cardCornerRadius);
+    const bool selected = option.state & QStyle::State_Selected;
+    const bool hovered = option.state & QStyle::State_MouseOver;
 
     const u32 icon_size = UISettings::values.game_cover_size.GetValue();
-    QPixmap icon_pixmap = index.data(Qt::DecorationRole).value<QPixmap>();
+    const QPixmap icon_pixmap = index.data(Qt::DecorationRole).value<QPixmap>();
 
-    QRect iconRect;
+    QSize scaled{static_cast<int>(icon_size), static_cast<int>(icon_size)};
     if (!icon_pixmap.isNull()) {
-        QSize scaled = icon_pixmap.size();
+        scaled = icon_pixmap.size();
         scaled.scale(icon_size, icon_size, Qt::KeepAspectRatio);
+    }
+    const QRect iconRect{cardRect.left() + (cardRect.width() - scaled.width()) / 2,
+                         cardRect.top() + cardMargin, scaled.width(), scaled.height()};
 
-        iconRect = {cardRect.left() + (cardRect.width() - scaled.width()) / 2,
-                    cardRect.top() + cardMargin - 1, scaled.width(), scaled.height()};
+    if (selected || hovered) {
+        const QColor ring = selected ? QColor(0x5d, 0xbb, 0x47) : QColor(0x5a, 0xa9, 0xe0, 150);
+        painter->setPen(QPen(ring, 2));
+        painter->setBrush(Qt::NoBrush);
+        painter->drawRoundedRect(QRectF(iconRect).adjusted(-4, -4, 4, 4), radius + 3, radius + 3);
+    }
 
-        painter->setRenderHint(QPainter::SmoothPixmapTransform, true);
-
+    QPainterPath clip_path;
+    clip_path.addRoundedRect(iconRect, radius, radius);
+    if (icon_pixmap.isNull()) {
+        painter->fillPath(clip_path, QColor(0x0e, 0x13, 0x1b));
+    } else {
         painter->save();
-        QPainterPath clip_path;
-        clip_path.addRoundedRect(iconRect, cardCornerRadius, cardCornerRadius);
         painter->setClipPath(clip_path);
         painter->drawPixmap(iconRect, icon_pixmap);
         painter->restore();
-    } else {
-        iconRect = {cardRect.left() + cardMargin, cardRect.top() + cardMargin,
-                    static_cast<int>(icon_size), static_cast<int>(icon_size)};
     }
 
     if (UISettings::values.show_game_name.GetValue()) {
-        // Keep the title within the icon's width: at most two lines, cut with "..." beyond that.
-        // Without icons (size 0) it takes the card's width instead.
-        const int text_left = icon_size == 0 ? cardRect.left() + cardMargin : iconRect.left();
-        const int text_width = icon_size == 0 ? cardRect.width() - 2 * cardMargin : iconRect.width();
-        const QRect textRect(text_left, iconRect.bottom() + cardMargin, text_width,
-                             cardRect.bottom() - iconRect.bottom() - cardMargin);
+        const int text_left = iconRect.left();
+        const int text_width = std::max(iconRect.width(), 60);
+        const QString title = index.data(Qt::DisplayRole).toString().split(QLatin1Char('
+')).first();
 
-        QString title = index.data(Qt::DisplayRole).toString().split(QLatin1Char('\n')).first();
+        QFont title_font = option.font;
+        title_font.setPixelSize(13);
+        title_font.setWeight(QFont::Medium);
+        const QFontMetrics title_metrics(title_font);
+        painter->setFont(title_font);
+        painter->setPen(selected ? QColor(Qt::white) : QColor(0xe4, 0xea, 0xf2));
+        const int title_top = iconRect.bottom() + 10;
+        painter->drawText(QRect(text_left, title_top, text_width, title_metrics.height()),
+                          Qt::AlignLeft | Qt::AlignVCenter,
+                          title_metrics.elidedText(title, Qt::ElideRight, text_width));
 
-        painter->setPen(textColor);
-        QFont font = option.font;
-        font.setBold(true);
-        font.setPixelSize(std::max(11.0, std::sqrt(static_cast<double>(icon_size))));
-        painter->setFont(font);
-
-        // Words wider than the box break anywhere; what doesn't fit on the second line is elided.
-        const QFontMetrics fm(font);
-        QTextOption text_option;
-        text_option.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
-        QTextLayout layout(title, font);
-        layout.setTextOption(text_option);
-        QStringList lines;
-        layout.beginLayout();
-        for (int i = 0; i < 2; ++i) {
-            QTextLine line = layout.createLine();
-            if (!line.isValid()) {
-                break;
-            }
-            line.setLineWidth(textRect.width());
-            lines.append(i == 0 ? title.mid(line.textStart(), line.textLength()).trimmed()
-                                : fm.elidedText(title.mid(line.textStart()).trimmed(),
-                                                Qt::ElideRight, textRect.width()));
+        // Play time (the play time column of the same row), or the file type.
+        QString detail = index.siblingAtColumn(GameListModel::COLUMN_PLAY_TIME)
+                             .data(Qt::DisplayRole)
+                             .toString();
+        const QString file_type =
+            index.siblingAtColumn(GameListModel::COLUMN_FILE_TYPE).data(Qt::DisplayRole).toString();
+        if (detail.isEmpty()) {
+            detail = tr("Not played");
         }
-        layout.endLayout();
-        painter->drawText(textRect, Qt::AlignHCenter | Qt::AlignTop,
-                          lines.join(QLatin1Char('\n')));
+        if (!file_type.isEmpty()) {
+            detail += QStringLiteral(" · ") + file_type;
+        }
+        QFont detail_font = option.font;
+        detail_font.setPixelSize(11);
+        painter->setFont(detail_font);
+        painter->setPen(QColor(0x56, 0x62, 0x74));
+        const QFontMetrics detail_metrics(detail_font);
+        painter->drawText(QRect(text_left, title_top + title_metrics.height() + 1, text_width,
+                                detail_metrics.height()),
+                          Qt::AlignLeft | Qt::AlignVCenter,
+                          detail_metrics.elidedText(detail, Qt::ElideRight, text_width));
     }
 
     painter->restore();
