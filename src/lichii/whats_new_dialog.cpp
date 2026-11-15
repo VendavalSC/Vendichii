@@ -85,7 +85,7 @@ WhatsNewDialog::WhatsNewDialog(QWidget* parent) : QDialog(parent) {
     body->addLayout(header);
 
     body->addWidget(Item(QStringLiteral("wand"), tr("Vendichii Dark theme"),
-                         tr("A night blue theme with Vendichii's leaf green accent. The old themes are still "
+                         tr("A near-black theme with a touch of night blue, leaf green and wind blue. Old themes are still "
                             "in Configure > General > UI.")));
     body->addWidget(Item(QStringLiteral("sliders"), tr("Settings that fit your screen"),
                          tr("Configure and game Properties open at a size that fits your screen, "
