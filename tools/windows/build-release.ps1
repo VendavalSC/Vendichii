@@ -76,11 +76,11 @@ if ($Reconfigure -or !(Test-Path "$build\CMakeCache.txt")) {
     cmake -S $repo -B $build -G Ninja `
         -DCMAKE_BUILD_TYPE=Release `
         -DBUILD_TESTING=OFF `
-        -DYUZU_TESTS=OFF `
-        -DYUZU_CMD=ON `
-        -DYUZU_ROOM=OFF `
-        -DYUZU_ROOM_STANDALONE=OFF `
-        -DYUZU_USE_BUNDLED_SDL3=ON `
+        -DLICHII_TESTS=OFF `
+        -DLICHII_CMD=ON `
+        -DLICHII_ROOM=OFF `
+        -DLICHII_ROOM_STANDALONE=OFF `
+        -DLICHII_USE_BUNDLED_SDL3=ON `
         -DENABLE_UPDATE_CHECKER=OFF `
         -DLICHII_BUILD_PLATFORM=windows-x86_64 `
         -DUSE_DISCORD_PRESENCE=OFF `
