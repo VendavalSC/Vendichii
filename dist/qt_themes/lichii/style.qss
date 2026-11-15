@@ -1976,3 +1976,29 @@ QScrollBar::handle:vertical, QScrollBar::handle:horizontal {
 QScrollBar::handle:vertical:hover, QScrollBar::handle:horizontal:hover {
     background-color: #2c4a66;
 }
+
+/* Inside a section card, the rows and their containers show the card, not the window color;
+   the fields keep their own. */
+QGroupBox QWidget,
+QGroupBox ConfigurationShared--Widget,
+QGroupBox QScrollArea,
+QGroupBox QFrame {
+    background-color: transparent;
+}
+
+QGroupBox QComboBox, QGroupBox QLineEdit, QGroupBox QSpinBox, QGroupBox QDoubleSpinBox,
+QGroupBox QDateTimeEdit, QGroupBox QTimeEdit {
+    background-color: #0e131b;
+}
+
+QGroupBox QComboBox:disabled, QGroupBox QLineEdit:disabled, QGroupBox QSpinBox:disabled,
+QGroupBox QDateTimeEdit:disabled {
+    background-color: #0b0f15;
+    color: #3b4657;
+    border-color: #151d29;
+}
+
+/* The pages around the cards */
+QScrollArea, QScrollArea > QWidget > QWidget {
+    background-color: #090c11;
+}

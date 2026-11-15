@@ -1,8 +1,12 @@
 // SPDX-FileCopyrightText: Copyright 2026 Eden Emulator Project
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include <cmath>
+
+#include <QMouseEvent>
 #include <QScroller>
 #include <QScrollerProperties>
+#include <QTimer>
 
 #include "qt_common/config/uisettings.h"
 #include "qt_common/game_list/model.h"
@@ -31,6 +35,69 @@ GameGrid::GameGrid(QWidget* parent) : QListView{parent} {
     setTextElideMode(Qt::ElideRight);
     setFlow(QListView::LeftToRight);
     setWrapping(true);
+
+    // The cover under the mouse and the current one rise a little, animated (~60 fps).
+    setMouseTracking(true);
+    lift_timer = new QTimer(this);
+    lift_timer->setInterval(16);
+    connect(lift_timer, &QTimer::timeout, this, &GameGrid::StepLifts);
+    m_gameCard->lift_of = [this](const QModelIndex& index) {
+        return lifts.value(QPersistentModelIndex(index.siblingAtColumn(0)), 0.0);
+    };
+}
+
+void GameGrid::SetHovered(const QModelIndex& index) {
+    const QPersistentModelIndex next(index.isValid() ? index.siblingAtColumn(0) : QModelIndex{});
+    if (next == hovered) {
+        return;
+    }
+    hovered = next;
+    lift_timer->start();
+}
+
+void GameGrid::mouseMoveEvent(QMouseEvent* event) {
+    SetHovered(indexAt(event->position().toPoint()));
+    QListView::mouseMoveEvent(event);
+}
+
+void GameGrid::leaveEvent(QEvent* event) {
+    SetHovered({});
+    QListView::leaveEvent(event);
+}
+
+void GameGrid::currentChanged(const QModelIndex& current, const QModelIndex& previous) {
+    QListView::currentChanged(current, previous);
+    lift_timer->start();
+}
+
+void GameGrid::StepLifts() {
+    const QPersistentModelIndex current(currentIndex().siblingAtColumn(0));
+    for (const QPersistentModelIndex& raised : {hovered, current}) {
+        if (raised.isValid() && !lifts.contains(raised)) {
+            lifts.insert(raised, 0.0);
+        }
+    }
+    bool moving = false;
+    for (auto it = lifts.begin(); it != lifts.end();) {
+        const qreal target = it.key() == hovered || it.key() == current ? 1.0 : 0.0;
+        // Eases out: a fifth of the way each frame.
+        qreal value = it.value() + (target - it.value()) * 0.2;
+        if (std::abs(target - value) < 0.01) {
+            value = target;
+        } else {
+            moving = true;
+        }
+        if (value == 0.0 && target == 0.0) {
+            it = lifts.erase(it);
+            continue;
+        }
+        it.value() = value;
+        ++it;
+    }
+    viewport()->update();
+    if (!moving) {
+        lift_timer->stop();
+    }
 }
 
 void GameGrid::SetModel(GameListModel* model) {
@@ -94,7 +161,8 @@ void GameGrid::UpdateIconSize() {
     int columns = std::max(1, (view_width - 16) / min_item_width);
     int stretched_width = ((view_width) - (spacing * (columns - 1))) / columns;
 
-    QSize grid_size(stretched_width, icon_size + heightMargin);
+    // Covers are 3:4 boxes (GameCard), with room above them to rise.
+    QSize grid_size(stretched_width, icon_size * 4 / 3 + GameCard::MaxLift + heightMargin);
     if (gridSize() != grid_size) {
         setUpdatesEnabled(false);
 

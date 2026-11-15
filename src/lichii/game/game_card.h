@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <functional>
+
 #include <QStyledItemDelegate>
 
 /**
@@ -24,6 +26,11 @@ public:
 
     QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex& index) const override;
     void setSize(const QSize& newSize, const QSize& contentSize, const int padding, const int columns);
+
+    /// How far a cover is raised, 0 to 1 (GameGrid animates it on hover and selection).
+    std::function<qreal(const QModelIndex&)> lift_of;
+    /// Pixels a fully raised cover moves up.
+    static constexpr int MaxLift = 7;
 
 private:
     static constexpr int cardMargin = 8;

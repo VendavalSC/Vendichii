@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: Copyright 2026 Eden Emulator Project
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include <cmath>
+
 #include <QPainter>
 #include <QPainterPath>
 #include <QStringList>
@@ -28,21 +30,25 @@ void GameCard::paint(QPainter* painter, const QStyleOptionViewItem& option,
     constexpr int radius = 9;
     const QRect cardRect = getCardRect(option, index);
     const bool selected = option.state & QStyle::State_Selected;
-    const bool hovered = option.state & QStyle::State_MouseOver;
 
     const u32 icon_size = UISettings::values.game_cover_size.GetValue();
     const QPixmap icon_pixmap = index.data(Qt::DecorationRole).value<QPixmap>();
 
-    QSize scaled{static_cast<int>(icon_size), static_cast<int>(icon_size)};
-    if (!icon_pixmap.isNull()) {
-        scaled = icon_pixmap.size();
-        scaled.scale(icon_size, icon_size, Qt::KeepAspectRatio);
-    }
-    const QRect iconRect{cardRect.left() + (cardRect.width() - scaled.width()) / 2,
-                         cardRect.top() + cardMargin, scaled.width(), scaled.height()};
+    // A box-shaped (3:4) cover, raised by the hover and selection animation; the art fills it,
+    // cropped at the sides.
+    const qreal lift = lift_of ? lift_of(index) : 0.0;
+    const int cover_width = static_cast<int>(icon_size);
+    const int cover_height = static_cast<int>(icon_size) * 4 / 3;
+    const QRect iconRect{cardRect.left() + (cardRect.width() - cover_width) / 2,
+                         cardRect.top() + cardMargin + MaxLift -
+                             static_cast<int>(std::lround(lift * MaxLift)),
+                         cover_width, cover_height};
 
-    if (selected || hovered) {
-        const QColor ring = selected ? QColor(0x5d, 0xbb, 0x47) : QColor(0x5a, 0xa9, 0xe0, 150);
+    if (selected || lift > 0.0) {
+        QColor ring = selected ? QColor(0x5d, 0xbb, 0x47) : QColor(0x5a, 0xa9, 0xe0);
+        if (!selected) {
+            ring.setAlphaF(0.6 * lift);
+        }
         painter->setPen(QPen(ring, 2));
         painter->setBrush(Qt::NoBrush);
         painter->drawRoundedRect(QRectF(iconRect).adjusted(-4, -4, 4, 4), radius + 3, radius + 3);
@@ -55,7 +61,12 @@ void GameCard::paint(QPainter* painter, const QStyleOptionViewItem& option,
     } else {
         painter->save();
         painter->setClipPath(clip_path);
-        painter->drawPixmap(iconRect, icon_pixmap);
+        const QSize filled = icon_pixmap.size().scaled(iconRect.size(), Qt::KeepAspectRatioByExpanding);
+        const qreal scale = static_cast<qreal>(filled.width()) / icon_pixmap.width();
+        const QRectF source((filled.width() - iconRect.width()) / 2.0 / scale,
+                            (filled.height() - iconRect.height()) / 2.0 / scale,
+                            iconRect.width() / scale, iconRect.height() / scale);
+        painter->drawPixmap(QRectF(iconRect), icon_pixmap, source);
         painter->restore();
     }
 
@@ -70,7 +81,8 @@ void GameCard::paint(QPainter* painter, const QStyleOptionViewItem& option,
         const QFontMetrics title_metrics(title_font);
         painter->setFont(title_font);
         painter->setPen(selected ? QColor(Qt::white) : QColor(0xe4, 0xea, 0xf2));
-        const int title_top = iconRect.bottom() + 10;
+        const int title_top =
+            cardRect.top() + cardMargin + MaxLift + cover_height + 10;
         painter->drawText(QRect(text_left, title_top, text_width, title_metrics.height()),
                           Qt::AlignLeft | Qt::AlignVCenter,
                           title_metrics.elidedText(title, Qt::ElideRight, text_width));

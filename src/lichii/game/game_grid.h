@@ -3,8 +3,12 @@
 
 #pragma once
 
+#include <QHash>
 #include <QListView>
+#include <QPersistentModelIndex>
 #include <QString>
+
+class QTimer;
 
 class GameCard;
 class GameListModel;
@@ -21,6 +25,18 @@ public:
 
     QModelIndex indexAt(const QPoint& point) const override;
 
+protected:
+    void mouseMoveEvent(QMouseEvent* event) override;
+    void leaveEvent(QEvent* event) override;
+    void currentChanged(const QModelIndex& current, const QModelIndex& previous) override;
+
 private:
+    /// Moves every cover's lift a step toward raised (hovered or current) or lowered.
+    void StepLifts();
+    void SetHovered(const QModelIndex& index);
+
     GameCard* m_gameCard = nullptr;
+    QHash<QPersistentModelIndex, qreal> lifts;
+    QPersistentModelIndex hovered;
+    QTimer* lift_timer = nullptr;
 };

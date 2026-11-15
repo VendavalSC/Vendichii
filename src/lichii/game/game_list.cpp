@@ -230,7 +230,7 @@ void GameList::UpdateLibraryCount() {
         }
     };
     walk(item_model->invisibleRootItem());
-    library_count->setText(tr("%n game(s)", "", static_cast<int>(games.size())));
+    library_count->setText(games.size() == 1 ? tr("1 game") : tr("%1 games").arg(games.size()));
 }
 
 void GameList::SetupViews() {
