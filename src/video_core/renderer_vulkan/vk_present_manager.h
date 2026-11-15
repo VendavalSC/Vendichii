@@ -119,9 +119,6 @@ private:
     // Returns false after discarding the frame if creation or transfer cannot proceed.
     bool RecreateSwapchain(Frame* frame);
 
-    // Returns false after discarding the frame if creation or transfer cannot proceed.
-    bool RecreateSwapchain(Frame* frame);
-
     /// Caches a copy, blit, or unsupported transfer decision for this frame and active swapchain.
     void ConfigureTransfer(const Frame* frame);
 
